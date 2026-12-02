@@ -108,7 +108,7 @@
       <tr><th>Modalidad</th><th style="text-align:right">Pensión</th><th style="text-align:right">Con el valor 2026 (pagando a tiempo)</th></tr>
       <tr><td>🏫 Presencial</td><td class="n">$ 570.900</td><td class="n">$ 542.355</td></tr>
       <tr><td>🔀 Semipresencial</td><td class="n">$ 520.000</td><td class="n">$ 494.000</td></tr>
-      <tr><td>💻 Virtual</td><td class="n">$ 490.000</td><td class="n">$ 465.500</td></tr>
+      <tr><td>💻 Virtual personalizada</td><td class="n">$ 490.000</td><td class="n">$ 465.500</td></tr>
     </table>
     <p class="nota">La matrícula y las condiciones son las mismas para las tres modalidades. Pensiones de febrero a noviembre (<span id="g-meses">10</span> meses), pagaderas dentro de los primeros <span class="g-dia">7</span> días de cada mes.</p>
 
@@ -179,7 +179,7 @@
   if (k.cuota1Desde) pon(".f-c1d", larga(k.cuota1Desde).replace(/ de \d{4}$/, ""));
   pon("#g-meses", k.meses); $("#g-medios").innerHTML = CPS.mediosHTML(mt.mediosPago);
   // pensiones por modalidad
-  const iconos = { Presencial: "🏫", Semipresencial: "🔀", Virtual: "💻" };
+  const iconos = { Presencial: "🏫", Semipresencial: "🔀", "Virtual personalizada": "💻" };
   $("#g-pensiones").innerHTML = `<tr><th>Modalidad</th><th style="text-align:right">Pensión</th>${pp ? `<th style="text-align:right">Con el valor 2026 (pagando a tiempo)</th>` : ""}</tr>` +
     MODALIDADES.map(m => { const x = calcFactura({ grado: "Sexto", modalidad: m }, cfg); return `<tr><td>${iconos[m] || ""} ${m}</td><td class="n">${pesos(x.pension)}</td>${pp ? `<td class="n">${pesos(x.pensionConDesc)}</td>` : ""}</tr>`; }).join("");
   if (cfg.whatsappSecretaria) {

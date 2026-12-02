@@ -36,7 +36,7 @@
   const MATRICULA_BASE = {
     valores: VALORES_BASE,                  // valor 2027 (pleno) y pensión, iguales para todos los grados
     // la pensión depende de la modalidad (la matrícula y las condiciones son iguales)
-    pensionesModalidad: { Presencial: 570900, Semipresencial: 520000, Virtual: 490000 },
+    pensionesModalidad: { Presencial: 570900, Semipresencial: 520000, "Virtual personalizada": 490000 },
     mesesPension: 10,                       // febrero a noviembre
     fechaLimite: (C.anio) + "-01-18",       // fecha máxima para completar la matrícula
     mediosPago: MEDIOS_PAGO,
@@ -501,7 +501,7 @@
     if (img && !img.complete) img.onload = () => window.print(); else window.print();
   }
 
-  const MODALIDADES = ["Presencial", "Semipresencial", "Virtual"];
+  const MODALIDADES = ["Presencial", "Semipresencial", "Virtual personalizada"];
 
   window.CPS = { mediosHTML, ganaDescPension, pagadoMatricula, valorMatriculaFinal, pesos, nivelDe, calcFactura, enLetras, archivoReducido, verArchivo, hoyLargo, MODALIDADES, C, GRADOS, ESTADOS, Store, esc, fecha, edad, nombreEst, estadoReal, telWa, hoja, imprimir, hoyISO, TIPOS, fotoReducida, fotoSrc };
 })();

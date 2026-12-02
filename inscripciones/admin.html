@@ -147,7 +147,7 @@
       <div class="sub">Pensión mensual según la modalidad</div>
       <div class="c4"><label class="f">🏫 Presencial</label><input name="penPresencial" type="number" min="0" step="1"></div>
       <div class="c4"><label class="f">🔀 Semipresencial</label><input name="penSemipresencial" type="number" min="0" step="1"></div>
-      <div class="c4"><label class="f">💻 Virtual</label><input name="penVirtual" type="number" min="0" step="1"></div>
+      <div class="c4"><label class="f">💻 Virtual personalizada</label><input name="penVirtual" type="number" min="0" step="1"></div>
 
       <div class="sub">Opción 1 — Valor 2026 (pagando la matrícula completa)</div>
       <div class="c4"><label class="f">Valor de la matrícula (valor 2026)</label><input name="prontoPagoValor" type="number" min="0" step="1"></div>
@@ -601,7 +601,7 @@
     // al cambiar el valor general se aplica a todos los grados
     f.valorTodos.oninput = () => $$('#cfg-valores [data-vk="matricula"]').forEach(x => x.value = f.valorTodos.value);
     const pm = mt.pensionesModalidad || {};
-    f.penPresencial.value = pm.Presencial || ""; f.penSemipresencial.value = pm.Semipresencial || ""; f.penVirtual.value = pm.Virtual || "";
+    f.penPresencial.value = pm.Presencial || ""; f.penSemipresencial.value = pm.Semipresencial || ""; f.penVirtual.value = pm["Virtual personalizada"] || pm.Virtual || "";
     f.fechaLimite.value = mt.fechaLimite || ""; f.mesesPension.value = mt.mesesPension || 10; f.mediosPago.value = mt.mediosPago || "";
     f.prontoPagoValor.value = mt.prontoPagoValor || ""; f.prontoPagoHasta.value = mt.prontoPagoHasta || "";
     f.pensionDescPct.value = mt.pensionDescPct ?? 0; f.pensionDia.value = mt.pensionDia || 7;
@@ -622,7 +622,7 @@
     const valores = {};
     GRADOS.forEach(g => valores[g] = {});
     $$("#cfg-valores [data-vg]").forEach(x => valores[x.dataset.vg][x.dataset.vk] = Number(x.value) || 0);
-    const pensionesModalidad = { Presencial: Number(f.penPresencial.value) || 0, Semipresencial: Number(f.penSemipresencial.value) || 0, Virtual: Number(f.penVirtual.value) || 0 };
+    const pensionesModalidad = { Presencial: Number(f.penPresencial.value) || 0, Semipresencial: Number(f.penSemipresencial.value) || 0, "Virtual personalizada": Number(f.penVirtual.value) || 0 };
     GRADOS.forEach(g => valores[g].pension = pensionesModalidad.Presencial);   // respaldo para inscripciones sin modalidad
     // sin otros descuentos ("false": la base de datos borra los objetos vacíos)
     n.matricula = { valores, pensionesModalidad, descuentos: false, fechaLimite: f.fechaLimite.value, mesesPension: Number(f.mesesPension.value) || 10, mediosPago: f.mediosPago.value.trim(),
