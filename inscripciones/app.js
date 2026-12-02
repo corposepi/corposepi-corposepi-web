@@ -25,13 +25,21 @@
   const VALORES_BASE = {};
   GRADOS.forEach(g => VALORES_BASE[g] = { matricula: 1305700, pension: 570900 });
 
+  // Medios de pago (solo Banco Caja Social). Se cambian en el panel → Configuración.
+  const MEDIOS_PAGO = [
+    "Banco Caja Social · Cuenta corriente N.° 21004370986 · Corporación de Servicios Educativos Pensamiento e Innovación · NIT 901.898.846-6",
+    "Corresponsales Banco Caja Social: número de recaudo 15994084",
+    "Mi Pago Amigo (en línea): https://www.mipagoamigo.com/MPA_WebSite/ServicePayments",
+    "Llave Bold: @bold901898846"
+  ].join("\n");
+
   const MATRICULA_BASE = {
     valores: VALORES_BASE,                  // valor 2027 (pleno) y pensión, iguales para todos los grados
     // la pensión depende de la modalidad (la matrícula y las condiciones son iguales)
     pensionesModalidad: { Presencial: 570900, Semipresencial: 520000, Virtual: 490000 },
     mesesPension: 10,                       // febrero a noviembre
     fechaLimite: (C.anio) + "-01-18",       // fecha máxima para completar la matrícula
-    mediosPago: "Transferencia o consignación a la cuenta de CORPOSEPI (pida los datos por WhatsApp) o pago en efectivo en CORPOSEPI.",
+    mediosPago: MEDIOS_PAGO,
     // Opción 1: mantiene el valor 2026 pagando la matrícula COMPLETA hasta esta fecha
     prontoPagoValor: 1187000,
     prontoPagoHasta: (C.anio - 1) + "-12-18",
@@ -230,6 +238,12 @@
     w.document.write(a.tipo === "pdf"
       ? `<title>${esc(a.nombre || "Documento")}</title><iframe src="${a.data}" style="border:0;position:fixed;inset:0;width:100%;height:100%"></iframe>`
       : `<title>${esc(a.nombre || "Documento")}</title><body style="margin:0;background:#333"><img src="${a.data}" style="max-width:100%;display:block;margin:auto"></body>`);
+  }
+  // Medios de pago en HTML: una línea por renglón y enlaces activos
+  function mediosHTML(t) {
+    return esc(t || "").split(/\n+/).filter(s => s.trim())
+      .map(s => s.replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https?:\/\/(www\.)?/, "").split("/")[0]}</a>`))
+      .map(s => "• " + s).join("<br>");
   }
   function hoyLargo(iso) {
     const d = iso ? new Date(iso) : new Date();
@@ -489,5 +503,5 @@
 
   const MODALIDADES = ["Presencial", "Semipresencial", "Virtual"];
 
-  window.CPS = { ganaDescPension, pagadoMatricula, valorMatriculaFinal, pesos, nivelDe, calcFactura, enLetras, archivoReducido, verArchivo, hoyLargo, MODALIDADES, C, GRADOS, ESTADOS, Store, esc, fecha, edad, nombreEst, estadoReal, telWa, hoja, imprimir, hoyISO, TIPOS, fotoReducida, fotoSrc };
+  window.CPS = { mediosHTML, ganaDescPension, pagadoMatricula, valorMatriculaFinal, pesos, nivelDe, calcFactura, enLetras, archivoReducido, verArchivo, hoyLargo, MODALIDADES, C, GRADOS, ESTADOS, Store, esc, fecha, edad, nombreEst, estadoReal, telWa, hoja, imprimir, hoyISO, TIPOS, fotoReducida, fotoSrc };
 })();

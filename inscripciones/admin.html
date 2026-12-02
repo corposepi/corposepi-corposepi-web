@@ -164,7 +164,7 @@
       <div class="c4"><label class="f">2.º 50 % hasta</label><input name="cuota2Hasta" type="date"></div>
       <div class="c12"><p class="nota" style="margin:0">⚠️ <b>Todos</b> deben pagar mínimo el 50 % hasta la fecha "1.er 50 % hasta" para apartar el cupo con la entidad aliada. Después de esa fecha el formulario ya no recibe pagos para apartar cupo.</p></div>
       <div class="c4"><label class="f">Fecha máxima para completar la matrícula</label><input name="fechaLimite" type="date"></div>
-      <div class="c8"><label class="f">Medios de pago (aparece en la factura)</label><textarea name="mediosPago"></textarea></div>
+      <div class="c8"><label class="f">Medios de pago (uno por renglón; aparece en la factura, la guía y el WhatsApp)</label><textarea name="mediosPago" rows="5"></textarea></div>
     </div>
     <div class="acciones"><button type="button" class="btn btn-s" data-cerrar>Cancelar</button><button class="btn btn-a">Guardar</button></div>
   </form>
@@ -348,7 +348,8 @@
       txt = `Hola ${i.acuNombre}. El cupo de ${est} en CORPOSEPI ${C.anio} está confirmado.\n\n` +
         (k.vigente ? `✅ *Opción 1:* pague la matrícula *completa hasta el ${fecha(k.vigente.hasta)}* y mantiene el valor 2026: *${pesos(k.total)}*. Además tiene *${k.pensionDescPct}% de descuento en la pensión* (${pesos(k.pensionConDesc)} en lugar de ${pesos(k.pension)}) cada mes que pague en los primeros ${k.pensionDia} días.\n\n` : "") +
         `📌 *Opción 2:* matrícula ${C.anio} de *${pesos(k.base)}* en dos pagos: 50 % (${pesos(k.cuota)}) ${k.cuota1Desde ? "del " + fecha(k.cuota1Desde) + " " : ""}al ${fecha(k.cuota1Hasta)} y 50 % hasta el ${fecha(k.cuota2Hasta)}. Pensión ${pesos(k.pension)} sin descuento.\n\n` +
-        `⚠️ *Para apartar el cupo con la entidad aliada debe pagar mínimo el 50 % hasta el ${fecha(k.apartarHasta)}.*\n\nAquí ve la factura, reporta el pago y luego formaliza la matrícula:\n${L}\n\n📖 Guía paso a paso: ${linkForm}guia.html`; }
+        `⚠️ *Para apartar el cupo con la entidad aliada debe pagar mínimo el 50 % hasta el ${fecha(k.apartarHasta)}.*\n\n` +
+        `💳 *Cómo pagar (Banco Caja Social):*\n${String(cfg.matricula.mediosPago || "").split(/\n+/).filter(s => s.trim()).map(s => "• " + s).join("\n")}\n\nAquí ve la factura, reporta el pago y luego formaliza la matrícula:\n${L}\n\n📖 Guía paso a paso: ${linkForm}guia.html`; }
     else return "";
     return `<a class="btn btn-ok" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(txt)}">📲 ${lbl}</a>`;
   }

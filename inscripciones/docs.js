@@ -64,7 +64,7 @@
       <p class="legal">Pensión mensual del servicio de apoyo educativo, modalidad <b>${esc(i.modalidad || "Presencial")}</b>: <b>${pesos(k.pension)}</b> × ${k.meses} meses (febrero a noviembre), pagadera dentro de los primeros ${k.pensionDia} días calendario de cada mes${k.pensionDescPct > 0 && k.escalas.length ? ` (con el valor 2026: ${pesos(k.pensionConDesc)} pagando a tiempo)` : ""}.
       ${k.descPension.length ? "Otros descuentos en pensiones: " + k.descPension.map(d => `<b>${esc(d.nombre)}</b> ${d.pct}%${d.hasta ? " hasta el " + fecha(d.hasta) : ""}`).join("; ") + "." : ""}</p>
       <h3>MEDIOS DE PAGO</h3>
-      <p class="legal">${esc(cfg.matricula.mediosPago)}</p>
+      <p class="legal">${CPS.mediosHTML(cfg.matricula.mediosPago)}</p>
       <p class="legal"><i>Documento de cobro interno de CORPOSEPI. La factura electrónica con validez ante la DIAN se emite al confirmar el pago. Son ${esc(enLetras(k.total).toLowerCase())} m/cte.</i></p>
     </div>`;
   }
