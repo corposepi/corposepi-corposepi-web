@@ -139,11 +139,14 @@
       <div class="c12"><div class="grid" id="cfg-cupos"></div></div>
 
       <div class="sub">Matrícula <span class="anio"></span> — valores (iguales para todos los grados)</div>
-      <div class="c4"><label class="f">Matrícula <span class="anio"></span> (valor pleno)</label><input name="valorTodos" type="number" min="0" step="1"></div>
-      <div class="c4"><label class="f">Pensión mensual</label><input name="pensionTodos" type="number" min="0" step="1"></div>
-      <div class="c4"><label class="f">Meses de pensión</label><input name="mesesPension" type="number" min="1" max="12"></div>
-      <div class="c12"><details><summary class="mini-btn" style="display:inline-block;cursor:pointer">Ver / cambiar valores por grado</summary>
+      <div class="c6"><label class="f">Matrícula <span class="anio"></span> (valor pleno, todas las modalidades)</label><input name="valorTodos" type="number" min="0" step="1"></div>
+      <div class="c6"><label class="f">Meses de pensión</label><input name="mesesPension" type="number" min="1" max="12"></div>
+      <div class="c12"><details><summary class="mini-btn" style="display:inline-block;cursor:pointer">Ver / cambiar matrícula por grado</summary>
         <div style="overflow-x:auto;margin-top:8px"><table class="t-cfg" id="cfg-valores"></table></div></details></div>
+      <div class="sub">Pensión mensual según la modalidad</div>
+      <div class="c4"><label class="f">🏫 Presencial</label><input name="penPresencial" type="number" min="0" step="1"></div>
+      <div class="c4"><label class="f">🔀 Semipresencial</label><input name="penSemipresencial" type="number" min="0" step="1"></div>
+      <div class="c4"><label class="f">💻 Virtual</label><input name="penVirtual" type="number" min="0" step="1"></div>
 
       <div class="sub">Opción 1 — Valor 2026 (pagando la matrícula completa)</div>
       <div class="c4"><label class="f">Valor de la matrícula (valor 2026)</label><input name="prontoPagoValor" type="number" min="0" step="1"></div>
@@ -590,13 +593,13 @@
     ["fechaCierre", "whatsappSecretaria"].forEach(k => f[k].value = cfg[k] ?? "");
     $("#cfg-cupos").innerHTML = GRADOS.map(g => `<div class="c3"><label class="f">${g}</label><input type="number" min="0" data-g="${g}" value="${cfg.cupos[g] || 0}"></div>`).join("");
     const mt = cfg.matricula;
-    $("#cfg-valores").innerHTML = `<tr><th>Grado</th><th>Matrícula</th><th>Pensión mensual</th></tr>` + GRADOS.map(g => `<tr><td><b>${g}</b></td>
-      <td><input type="number" min="0" step="1" data-vg="${g}" data-vk="matricula" value="${mt.valores[g].matricula}"></td>
-      <td><input type="number" min="0" step="1" data-vg="${g}" data-vk="pension" value="${mt.valores[g].pension}"></td></tr>`).join("");
-    f.valorTodos.value = mt.valores[GRADOS[GRADOS.length - 1]].matricula; f.pensionTodos.value = mt.valores[GRADOS[GRADOS.length - 1]].pension;
+    $("#cfg-valores").innerHTML = `<tr><th>Grado</th><th>Matrícula</th></tr>` + GRADOS.map(g => `<tr><td><b>${g}</b></td>
+      <td><input type="number" min="0" step="1" data-vg="${g}" data-vk="matricula" value="${mt.valores[g].matricula}"></td></tr>`).join("");
+    f.valorTodos.value = mt.valores[GRADOS[GRADOS.length - 1]].matricula;
     // al cambiar el valor general se aplica a todos los grados
     f.valorTodos.oninput = () => $$('#cfg-valores [data-vk="matricula"]').forEach(x => x.value = f.valorTodos.value);
-    f.pensionTodos.oninput = () => $$('#cfg-valores [data-vk="pension"]').forEach(x => x.value = f.pensionTodos.value);
+    const pm = mt.pensionesModalidad || {};
+    f.penPresencial.value = pm.Presencial || ""; f.penSemipresencial.value = pm.Semipresencial || ""; f.penVirtual.value = pm.Virtual || "";
     f.fechaLimite.value = mt.fechaLimite || ""; f.mesesPension.value = mt.mesesPension || 10; f.mediosPago.value = mt.mediosPago || "";
     f.prontoPagoValor.value = mt.prontoPagoValor || ""; f.prontoPagoHasta.value = mt.prontoPagoHasta || "";
     f.pensionDescPct.value = mt.pensionDescPct ?? 0; f.pensionDia.value = mt.pensionDia || 7;
@@ -617,8 +620,10 @@
     const valores = {};
     GRADOS.forEach(g => valores[g] = {});
     $$("#cfg-valores [data-vg]").forEach(x => valores[x.dataset.vg][x.dataset.vk] = Number(x.value) || 0);
+    const pensionesModalidad = { Presencial: Number(f.penPresencial.value) || 0, Semipresencial: Number(f.penSemipresencial.value) || 0, Virtual: Number(f.penVirtual.value) || 0 };
+    GRADOS.forEach(g => valores[g].pension = pensionesModalidad.Presencial);   // respaldo para inscripciones sin modalidad
     // sin otros descuentos ("false": la base de datos borra los objetos vacíos)
-    n.matricula = { valores, descuentos: false, fechaLimite: f.fechaLimite.value, mesesPension: Number(f.mesesPension.value) || 10, mediosPago: f.mediosPago.value.trim(),
+    n.matricula = { valores, pensionesModalidad, descuentos: false, fechaLimite: f.fechaLimite.value, mesesPension: Number(f.mesesPension.value) || 10, mediosPago: f.mediosPago.value.trim(),
       prontoPagoValor: Number(f.prontoPagoValor.value) || 0, prontoPagoHasta: f.prontoPagoHasta.value,
       pensionDescPct: Number(f.pensionDescPct.value) || 0, pensionDia: Number(f.pensionDia.value) || 7,
       dosCuotas: f.dosCuotas.checked, cuota1Desde: f.cuota1Desde.value, cuota1Hasta: f.cuota1Hasta.value, cuota2Hasta: f.cuota2Hasta.value };

@@ -27,6 +27,8 @@
 
   const MATRICULA_BASE = {
     valores: VALORES_BASE,                  // valor 2027 (pleno) y pensión, iguales para todos los grados
+    // la pensión depende de la modalidad (la matrícula y las condiciones son iguales)
+    pensionesModalidad: { Presencial: 570900, Semipresencial: 520000, Virtual: 490000 },
     mesesPension: 10,                       // febrero a noviembre
     fechaLimite: (C.anio) + "-01-18",       // fecha máxima para completar la matrícula
     mediosPago: "Transferencia o consignación a la cuenta de CORPOSEPI (pida los datos por WhatsApp) o pago en efectivo en CORPOSEPI.",
@@ -145,7 +147,9 @@
     const vigente = descM.filter(d => !d.hasta || hoy <= d.hasta).sort((a, b) => totalCon(a) - totalCon(b))[0] || null;
     const desc = vigente ? base - totalCon(vigente) : 0;
     const escalas = descM.map(d => ({ nombre: d.nombre, hasta: d.hasta, pct: d.pct, total: totalCon(d), vigente: !d.hasta || hoy <= d.hasta }));
-    const mt = cfg.matricula, pension = Number(v.pension) || 0;
+    const mt = cfg.matricula;
+    // pensión según la modalidad del estudiante (si no tiene modalidad, la del grado)
+    const pension = Number((mt.pensionesModalidad || {})[i.modalidad]) || Number(v.pension) || 0;
     const pPct = Number(mt.pensionDescPct) || 0, pDia = Number(mt.pensionDia) || 7;
     return {
       base, desc, total: base - desc, vigente, escalas,
@@ -319,6 +323,7 @@
       r.matricula = Object.assign({}, MATRICULA_BASE, m);
       r.matricula.valores = {};
       GRADOS.forEach(g => r.matricula.valores[g] = Object.assign({}, VALORES_BASE[g], (m.valores || {})[g] || {}));
+      r.matricula.pensionesModalidad = Object.assign({}, MATRICULA_BASE.pensionesModalidad, m.pensionesModalidad || {});
       r.matricula.descuentos = m.descuentos !== undefined ? (m.descuentos || {}) : MATRICULA_BASE.descuentos;
       return r;
     },
