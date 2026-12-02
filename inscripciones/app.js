@@ -58,6 +58,8 @@
   const CONFIG_BASE = {
     abierto: true,
     fechaCierre: "",
+    // fecha límite para que los estudiantes que continúan en CORPOSEPI se inscriban
+    cierreContinuidad: (C.anio - 1) + "-12-04",
     whatsappSecretaria: "3208331239",
     cupos: CUPOS_BASE,
     ocupados: {},

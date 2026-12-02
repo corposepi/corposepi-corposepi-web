@@ -55,6 +55,7 @@
   <div class="card">
     <h2>El recorrido completo</h2>
     <p class="ayuda">Son 4 etapas. Guarde bien el <b>código de inscripción</b> que recibe al inscribirse: con él y el documento del estudiante hace todo lo demás.</p>
+    <div class="aviso aviso-a" id="g-cont" style="margin-bottom:12px;font-size:15.5px">📅 <b>Estudiantes que van a continuar en el proyecto CORPOSEPI:</b> favor diligenciar el formulario de inscripción <b>a más tardar el <span class="f-cont">viernes 4 de diciembre de 2026</span></b>.</div>
     <div class="clave" style="margin-bottom:12px">⚠️ <b>Muy importante:</b> todos deben pagar <b>mínimo el 50 % de la matrícula hasta el <span class="f-apartar">22 de diciembre de 2026</span></b> para apartar el cupo con la entidad aliada. Sin ese pago, el cupo no queda asegurado.</div>
     <div class="indice"><a href="#e1">1. Inscripción</a><a href="#e2">2. Cupo confirmado</a><a href="#e3">3. Factura y pago</a><a href="#e4">4. Folio, firmas y carné</a><a href="#preguntas">Preguntas</a></div>
   </div>
@@ -169,6 +170,8 @@
   let cfg;
   try { await Store.init(true); cfg = await Store.getConfig(); } catch (e) { return; }
   const mt = cfg.matricula;
+  if (cfg.cierreContinuidad) pon(".f-cont", new Date(cfg.cierreContinuidad + "T12:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).replace(",", ""));
+  else $("#g-cont").hidden = true;
   const k = calcFactura({ grado: "Sexto", modalidad: "Presencial", tipoEstudiante: "nuevo" }, cfg, (C.anio - 1) + "-12-01");
   const pp = k.escalas.length ? k.escalas[k.escalas.length - 1] : null;
   if (pp) { pon(".f-pp", larga(pp.hasta)); pon("#g-pp, .g-pp", pesos(pp.total)); } else $("#g-op1").hidden = true;

@@ -135,6 +135,7 @@
     <label class="check"><input type="checkbox" name="abierto"> <span><b>Inscripciones abiertas</b> — los padres pueden diligenciar el formulario.</span></label>
     <div class="grid">
       <div class="c6"><label class="f">Fecha de cierre (opcional)</label><input name="fechaCierre" type="date"></div>
+      <div class="c6"><label class="f">Estudiantes de continuidad: inscribirse a más tardar</label><input name="cierreContinuidad" type="date"></div>
       <div class="c6"><label class="f">WhatsApp de CORPOSEPI</label><input name="whatsappSecretaria" type="tel" placeholder="3001234567"></div>
       <div class="sub">Cupos disponibles por grado del servicio de apoyo educativo</div>
       <div class="c12"><div class="grid" id="cfg-cupos"></div></div>
@@ -592,7 +593,7 @@
   $("#b-cfg").onclick = () => {
     const f = $("#fcfg");
     f.abierto.checked = cfg.abierto;
-    ["fechaCierre", "whatsappSecretaria"].forEach(k => f[k].value = cfg[k] ?? "");
+    ["fechaCierre", "whatsappSecretaria", "cierreContinuidad"].forEach(k => f[k].value = cfg[k] ?? "");
     $("#cfg-cupos").innerHTML = GRADOS.map(g => `<div class="c3"><label class="f">${g}</label><input type="number" min="0" data-g="${g}" value="${cfg.cupos[g] || 0}"></div>`).join("");
     const mt = cfg.matricula;
     $("#cfg-valores").innerHTML = `<tr><th>Grado</th><th>Matrícula</th></tr>` + GRADOS.map(g => `<tr><td><b>${g}</b></td>
@@ -615,6 +616,7 @@
     const n = Object.assign({}, cfg, {
       abierto: f.abierto.checked,
       fechaCierre: f.fechaCierre.value,
+      cierreContinuidad: f.cierreContinuidad.value,
       whatsappSecretaria: f.whatsappSecretaria.value.trim(),
       cupos: {}
     });
@@ -634,7 +636,7 @@
   };
 
   // ---------- compartir / exportar ----------
-  const textoPadres = () => `🏫 *CORPOSEPI* — Corporación de Servicios Educativos Pensamiento e Innovación · Madrid, Cundinamarca\n\nApreciados padres de familia: ya están abiertas las *inscripciones ${C.anio}*.\n\n📝 Diligencie el formulario en línea aquí:\n${linkForm}\n\n✅ La inscripción es *sin costo*. Al llenar el formulario recibe un código; CORPOSEPI revisará la inscripción y le *confirmará el cupo* en el servicio de apoyo educativo.\n\n📖 Guía paso a paso (inscripción, matrícula y carné):\n${linkForm}guia.html\n\n¡Gracias por elegirnos!`;
+  const textoPadres = () => `🏫 *CORPOSEPI* — Corporación de Servicios Educativos Pensamiento e Innovación · Madrid, Cundinamarca\n\nApreciados padres de familia: ya están abiertas las *inscripciones ${C.anio}*.\n\n📝 Diligencie el formulario en línea aquí:\n${linkForm}\n\n${cfg.cierreContinuidad ? `📅 *Estudiantes que van a continuar en CORPOSEPI:* favor diligenciar el formulario a más tardar el *${new Date(cfg.cierreContinuidad + "T12:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" }).replace(",", "")}*.\n\n` : ""}✅ La inscripción es *sin costo*. Al llenar el formulario recibe un código; CORPOSEPI revisará la inscripción y le *confirmará el cupo* en el servicio de apoyo educativo.\n\n📖 Guía paso a paso (inscripción, matrícula y carné):\n${linkForm}guia.html\n\n¡Gracias por elegirnos!`;
   $("#b-link").onclick = async () => {
     try { await navigator.clipboard.writeText(linkForm); toast("Link copiado: " + linkForm); }
     catch (e) { prompt("Copie el link del formulario:", linkForm); }

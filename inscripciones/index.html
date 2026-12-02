@@ -40,6 +40,7 @@
       <p class="ayuda">En este momento no estamos recibiendo inscripciones en línea. Comuníquese con CORPOSEPI.</p>
     </div>
 
+    <div id="aviso-cont" class="aviso aviso-a" style="font-size:16px;border-width:2px">📅 <b>Estudiantes que van a continuar en el proyecto CORPOSEPI:</b> favor diligenciar el formulario de inscripción <b>a más tardar el <span class="f-cont">viernes 4 de diciembre de 2026</span></b>.</div>
     <div id="info-pago" class="aviso aviso-i"></div>
 
     <form id="form" class="card" novalidate autocomplete="off">
@@ -55,7 +56,8 @@
             <div class="chips">
               <label><input type="radio" name="tipoEstudiante" value="nuevo" required> Nuevo en CORPOSEPI</label>
               <label><input type="radio" name="tipoEstudiante" value="continuidad"> Continuidad: ya estudia en CORPOSEPI en <span class="anio-ant"></span></label>
-            </div></div>
+            </div>
+            <div class="nota" style="margin-top:6px">📅 Si continúa en CORPOSEPI, inscríbase <b>a más tardar el <span class="f-cont">viernes 4 de diciembre de 2026</span></b>.</div></div>
 
           <div class="c12"><label class="f">Foto del estudiante <span class="req">*</span></label>
             <div class="foto-box">
@@ -266,6 +268,13 @@
   catch (e) { $("#info-pago").className = "aviso aviso-r"; $("#info-pago").textContent = "No fue posible conectar con CORPOSEPI. Revise su conexión e intente de nuevo."; console.error(e); return; }
 
   if (!cfg.abierto) { $("#cerrado").hidden = false; $("#form").hidden = true; $("#info-pago").hidden = true; }
+
+  // fecha límite para estudiantes de continuidad (se cambia en el panel → Configuración)
+  if (cfg.cierreContinuidad) {
+    const fl = new Date(cfg.cierreContinuidad + "T12:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).replace(",", "");
+    $$(".f-cont").forEach(e => e.textContent = fl);
+    if (CPS.hoyISO() > cfg.cierreContinuidad) $("#aviso-cont").innerHTML = `📅 La fecha para inscribir a los estudiantes que continúan en CORPOSEPI fue el <b>${esc(fl)}</b>. Si aún no se ha inscrito, comuníquese con CORPOSEPI por WhatsApp.`;
+  } else { $("#aviso-cont").hidden = true; $$(".f-cont").forEach(e => e.closest(".nota") && (e.closest(".nota").hidden = true)); }
 
   const lim = cfg.fechaCierre ? ` Las inscripciones en línea cierran el <b>${fecha(cfg.fechaCierre + "T12:00:00")}</b>.` : "";
   $("#info-pago").innerHTML = `✅ <b>La inscripción es sin costo.</b> Llene el formulario y al terminar recibirá un <b>código</b>.
