@@ -138,22 +138,29 @@
       <div class="sub">Cupos disponibles por grado del servicio de apoyo educativo</div>
       <div class="c12"><div class="grid" id="cfg-cupos"></div></div>
 
-      <div class="sub">Matrícula <span class="anio"></span> — valores por grado</div>
-      <div class="c12" style="overflow-x:auto"><table class="t-cfg" id="cfg-valores"></table></div>
-      <div class="c4"><label class="f">Fecha máxima de matrícula</label><input name="fechaLimite" type="date"></div>
+      <div class="sub">Matrícula <span class="anio"></span> — valores (iguales para todos los grados)</div>
+      <div class="c4"><label class="f">Matrícula <span class="anio"></span> (valor pleno)</label><input name="valorTodos" type="number" min="0" step="1"></div>
+      <div class="c4"><label class="f">Pensión mensual</label><input name="pensionTodos" type="number" min="0" step="1"></div>
       <div class="c4"><label class="f">Meses de pensión</label><input name="mesesPension" type="number" min="1" max="12"></div>
-      <div class="c12"><label class="f">Medios de pago (aparece en la factura)</label><textarea name="mediosPago"></textarea></div>
-      <div class="sub">Descuento en pensión por pagar la matrícula de contado con descuento</div>
+      <div class="c12"><details><summary class="mini-btn" style="display:inline-block;cursor:pointer">Ver / cambiar valores por grado</summary>
+        <div style="overflow-x:auto;margin-top:8px"><table class="t-cfg" id="cfg-valores"></table></div></details></div>
+
+      <div class="sub">Opción 1 — Valor 2026 (pagando la matrícula completa)</div>
+      <div class="c4"><label class="f">Valor de la matrícula (valor 2026)</label><input name="prontoPagoValor" type="number" min="0" step="1"></div>
+      <div class="c4"><label class="f">Pagando completa hasta</label><input name="prontoPagoHasta" type="date"></div>
+      <div class="c4" style="align-self:end"><p class="nota" style="margin:0">Solo quien paga con este valor gana el descuento en pensión.</p></div>
       <div class="c4"><label class="f">Descuento mensual en pensión (%)</label><input name="pensionDescPct" type="number" min="0" max="100" step="0.5"></div>
       <div class="c4"><label class="f">Pagando la pensión hasta el día</label><input name="pensionDia" type="number" min="1" max="28"></div>
-      <div class="c4" style="align-self:end"><p class="nota" style="margin:0">Después de ese día, ese mes paga la pensión plena.</p></div>
-      <div class="sub">Matrícula en dos cuotas (sin descuentos)</div>
-      <div class="c12"><label class="check" style="margin:0"><input type="checkbox" name="dosCuotas"><span>Permitir pagar la matrícula en <b>dos cuotas iguales</b>, sin descuento en matrícula ni en pensiones. Para matricular y guardar el cupo se exige <b>mínimo la mitad</b>.</span></label></div>
-      <div class="c6"><label class="f">1.ª cuota (mitad) hasta</label><input name="cuota1Hasta" type="date"></div>
-      <div class="c6"><label class="f">2.ª cuota (mitad) hasta</label><input name="cuota2Hasta" type="date"></div>
-      <div class="sub">Descuentos</div>
-      <div class="c12" style="overflow-x:auto"><table class="t-cfg" id="cfg-desc"></table>
-        <button type="button" class="mini-btn" id="b-add-desc" style="margin-top:8px">+ Agregar descuento</button></div>
+      <div class="c4" style="align-self:end"><p class="nota" style="margin:0">Después de ese día, ese mes paga la pensión completa.</p></div>
+
+      <div class="sub">Opción 2 — Valor <span class="anio"></span> en dos pagos del 50 % (sin descuentos)</div>
+      <div class="c12"><label class="check" style="margin:0"><input type="checkbox" name="dosCuotas"><span>Permitir pagar la matrícula <span class="anio"></span> en <b>dos pagos del 50 %</b>, sin descuento en matrícula ni en pensiones.</span></label></div>
+      <div class="c4"><label class="f">1.er 50 % desde</label><input name="cuota1Desde" type="date"></div>
+      <div class="c4"><label class="f">1.er 50 % hasta <small>(plazo para apartar el cupo)</small></label><input name="cuota1Hasta" type="date"></div>
+      <div class="c4"><label class="f">2.º 50 % hasta</label><input name="cuota2Hasta" type="date"></div>
+      <div class="c12"><p class="nota" style="margin:0">⚠️ <b>Todos</b> deben pagar mínimo el 50 % hasta la fecha "1.er 50 % hasta" para apartar el cupo con la entidad aliada. Después de esa fecha el formulario ya no recibe pagos para apartar cupo.</p></div>
+      <div class="c4"><label class="f">Fecha máxima para completar la matrícula</label><input name="fechaLimite" type="date"></div>
+      <div class="c8"><label class="f">Medios de pago (aparece en la factura)</label><textarea name="mediosPago"></textarea></div>
     </div>
     <div class="acciones"><button type="button" class="btn btn-s" data-cerrar>Cancelar</button><button class="btn btn-a">Guardar</button></div>
   </form>
@@ -333,7 +340,11 @@
     else if (p && p.estado === "rechazado") { lbl = "Avisar: pago no aprobado";
       txt = `Hola ${i.acuNombre}. No pudimos aprobar el soporte de pago de matrícula de ${est}: ${p.motivo || ""}.\n\nPor favor repórtelo de nuevo aquí:\n${L}`; }
     else if (!p) { lbl = "Enviar factura de matrícula";
-      txt = `Hola ${i.acuNombre}. El cupo de ${est} en CORPOSEPI ${C.anio} está confirmado. Aquí puede ver la factura de matrícula, reportar el pago y luego formalizar la matrícula:\n${L}`; }
+      const k = CPS.calcFactura(i, cfg);
+      txt = `Hola ${i.acuNombre}. El cupo de ${est} en CORPOSEPI ${C.anio} está confirmado.\n\n` +
+        (k.vigente ? `✅ *Opción 1:* pague la matrícula *completa hasta el ${fecha(k.vigente.hasta)}* y mantiene el valor 2026: *${pesos(k.total)}*. Además tiene *${k.pensionDescPct}% de descuento en la pensión* (${pesos(k.pensionConDesc)} en lugar de ${pesos(k.pension)}) cada mes que pague en los primeros ${k.pensionDia} días.\n\n` : "") +
+        `📌 *Opción 2:* matrícula ${C.anio} de *${pesos(k.base)}* en dos pagos: 50 % (${pesos(k.cuota)}) ${k.cuota1Desde ? "del " + fecha(k.cuota1Desde) + " " : ""}al ${fecha(k.cuota1Hasta)} y 50 % hasta el ${fecha(k.cuota2Hasta)}. Pensión ${pesos(k.pension)} sin descuento.\n\n` +
+        `⚠️ *Para apartar el cupo con la entidad aliada debe pagar mínimo el 50 % hasta el ${fecha(k.apartarHasta)}.*\n\nAquí ve la factura, reporta el pago y luego formaliza la matrícula:\n${L}`; }
     else return "";
     return `<a class="btn btn-ok" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(txt)}">📲 ${lbl}</a>`;
   }
@@ -580,21 +591,17 @@
     $("#cfg-cupos").innerHTML = GRADOS.map(g => `<div class="c3"><label class="f">${g}</label><input type="number" min="0" data-g="${g}" value="${cfg.cupos[g] || 0}"></div>`).join("");
     const mt = cfg.matricula;
     $("#cfg-valores").innerHTML = `<tr><th>Grado</th><th>Matrícula</th><th>Pensión mensual</th></tr>` + GRADOS.map(g => `<tr><td><b>${g}</b></td>
-      <td><input type="number" min="0" step="1000" data-vg="${g}" data-vk="matricula" value="${mt.valores[g].matricula}"></td>
-      <td><input type="number" min="0" step="1000" data-vg="${g}" data-vk="pension" value="${mt.valores[g].pension}"></td></tr>`).join("");
+      <td><input type="number" min="0" step="1" data-vg="${g}" data-vk="matricula" value="${mt.valores[g].matricula}"></td>
+      <td><input type="number" min="0" step="1" data-vg="${g}" data-vk="pension" value="${mt.valores[g].pension}"></td></tr>`).join("");
+    f.valorTodos.value = mt.valores[GRADOS[GRADOS.length - 1]].matricula; f.pensionTodos.value = mt.valores[GRADOS[GRADOS.length - 1]].pension;
+    // al cambiar el valor general se aplica a todos los grados
+    f.valorTodos.oninput = () => $$('#cfg-valores [data-vk="matricula"]').forEach(x => x.value = f.valorTodos.value);
+    f.pensionTodos.oninput = () => $$('#cfg-valores [data-vk="pension"]').forEach(x => x.value = f.pensionTodos.value);
     f.fechaLimite.value = mt.fechaLimite || ""; f.mesesPension.value = mt.mesesPension || 10; f.mediosPago.value = mt.mediosPago || "";
-    f.pensionDescPct.value = mt.pensionDescPct ?? 0; f.pensionDia.value = mt.pensionDia || 6;
-    f.dosCuotas.checked = mt.dosCuotas !== false; f.cuota1Hasta.value = mt.cuota1Hasta || ""; f.cuota2Hasta.value = mt.cuota2Hasta || "";
-    const filaDesc = (id, d) => `<tr data-d="${id}"><td><input data-dk="nombre" value="${esc(d.nombre || "")}" placeholder="Ej.: Pago en diciembre"></td>
-      <td><select data-dk="aplica"><option value="matricula" ${d.aplica === "matricula" ? "selected" : ""}>Matrícula</option><option value="pension" ${d.aplica === "pension" ? "selected" : ""}>Pensiones (otro, solo informativo)</option></select></td>
-      <td><input data-dk="pct" type="number" min="0" max="100" value="${d.pct || 0}" style="width:70px"> %</td>
-      <td><input data-dk="hasta" type="date" value="${d.hasta || ""}"></td>
-      <td><select data-dk="para"><option value="todos">Todos</option><option value="nuevo" ${d.para === "nuevo" ? "selected" : ""}>Nuevos</option><option value="continuidad" ${d.para === "continuidad" ? "selected" : ""}>Continuidad</option></select></td>
-      <td><button type="button" class="mini-btn" data-del>🗑</button></td></tr>`;
-    $("#cfg-desc").innerHTML = `<tr><th>Descuento</th><th>Aplica a</th><th>%</th><th>Pagando hasta</th><th>Para</th><th></th></tr>` +
-      Object.entries(mt.descuentos || {}).map(([id, d]) => filaDesc(id, d)).join("");
-    $("#b-add-desc").onclick = () => $("#cfg-desc").insertAdjacentHTML("beforeend", filaDesc("d" + Date.now(), { aplica: "matricula", pct: 0, para: "todos" }));
-    $("#cfg-desc").onclick = e => { if (e.target.matches("[data-del]")) e.target.closest("tr").remove(); };
+    f.prontoPagoValor.value = mt.prontoPagoValor || ""; f.prontoPagoHasta.value = mt.prontoPagoHasta || "";
+    f.pensionDescPct.value = mt.pensionDescPct ?? 0; f.pensionDia.value = mt.pensionDia || 7;
+    f.dosCuotas.checked = mt.dosCuotas !== false; f.cuota1Desde.value = mt.cuota1Desde || ""; f.cuota1Hasta.value = mt.cuota1Hasta || ""; f.cuota2Hasta.value = mt.cuota2Hasta || "";
+    $$("#fcfg .anio").forEach(e => e.textContent = C.anio);
     $("#m-cfg").hidden = false;
   };
   $("#fcfg").onsubmit = async ev => {
@@ -610,15 +617,11 @@
     const valores = {};
     GRADOS.forEach(g => valores[g] = {});
     $$("#cfg-valores [data-vg]").forEach(x => valores[x.dataset.vg][x.dataset.vk] = Number(x.value) || 0);
-    const descuentos = {};
-    $$("#cfg-desc tr[data-d]").forEach(tr => {
-      const d = {}; tr.querySelectorAll("[data-dk]").forEach(x => d[x.dataset.dk] = x.dataset.dk === "pct" ? Number(x.value) || 0 : x.value.trim());
-      if (d.nombre && d.pct > 0) descuentos[tr.dataset.d] = d;
-    });
-    // (la base de datos borra los objetos vacíos: "false" = sin descuentos)
-    n.matricula = { valores, descuentos: Object.keys(descuentos).length ? descuentos : false, fechaLimite: f.fechaLimite.value, mesesPension: Number(f.mesesPension.value) || 10, mediosPago: f.mediosPago.value.trim(),
-      pensionDescPct: Number(f.pensionDescPct.value) || 0, pensionDia: Number(f.pensionDia.value) || 6,
-      dosCuotas: f.dosCuotas.checked, cuota1Hasta: f.cuota1Hasta.value, cuota2Hasta: f.cuota2Hasta.value };
+    // sin otros descuentos ("false": la base de datos borra los objetos vacíos)
+    n.matricula = { valores, descuentos: false, fechaLimite: f.fechaLimite.value, mesesPension: Number(f.mesesPension.value) || 10, mediosPago: f.mediosPago.value.trim(),
+      prontoPagoValor: Number(f.prontoPagoValor.value) || 0, prontoPagoHasta: f.prontoPagoHasta.value,
+      pensionDescPct: Number(f.pensionDescPct.value) || 0, pensionDia: Number(f.pensionDia.value) || 7,
+      dosCuotas: f.dosCuotas.checked, cuota1Desde: f.cuota1Desde.value, cuota1Hasta: f.cuota1Hasta.value, cuota2Hasta: f.cuota2Hasta.value };
     try { await Store.saveConfig(n); cfg = n; pintar(); $("#m-cfg").hidden = true; toast("Configuración guardada"); }
     catch (e) { toast("No se pudo guardar: " + e.message); }
   };

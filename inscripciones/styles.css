@@ -189,6 +189,7 @@ input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--azul
 .hoja.salto, .salto { break-before: page; page-break-before: always; }
 .doc-vista .salto { margin-top: 26px; border-top: 2px dashed var(--linea); padding-top: 18px; }
 .hoja .num { text-align: right; white-space: nowrap; }
+.hoja .aviso-imp { border: 2px solid var(--rojo); background: var(--rojo-suave); padding: 6px 10px; margin: 10px 0; font-size: 10pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .hoja .fx-items .th td { background: #eee; font-weight: 700; font-size: 9pt; }
 .hoja .fx-items .tot td { font-weight: 800; font-size: 11pt; background: #fdf0e8; }
 .hoja .fx-meta td b, .hoja td b { display: block; font-size: 7.5pt; color: #555; text-transform: uppercase; }

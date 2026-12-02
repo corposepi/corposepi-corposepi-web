@@ -23,24 +23,26 @@
 
   // Valores de matrícula y pensión 2027 por grado (se cambian en el panel → Configuración)
   const VALORES_BASE = {};
-  GRADOS.forEach(g => VALORES_BASE[g] = { matricula: 800000, pension: 519000 });
+  GRADOS.forEach(g => VALORES_BASE[g] = { matricula: 1305700, pension: 570900 });
 
   const MATRICULA_BASE = {
-    valores: VALORES_BASE,
+    valores: VALORES_BASE,                  // valor 2027 (pleno) y pensión, iguales para todos los grados
     mesesPension: 10,                       // febrero a noviembre
-    fechaLimite: (C.anio) + "-01-31",       // fecha máxima para pagar y matricular
+    fechaLimite: (C.anio) + "-01-18",       // fecha máxima para completar la matrícula
     mediosPago: "Transferencia o consignación a la cuenta de CORPOSEPI (pida los datos por WhatsApp) o pago en efectivo en CORPOSEPI.",
-    descuentos: {
-      d1: { nombre: "Pago de matrícula en diciembre", aplica: "matricula", pct: 10, hasta: (C.anio - 1) + "-12-31", para: "todos" }
-    },
-    // Quien paga la matrícula DE CONTADO con descuento gana descuento mensual en la pensión,
-    // solo los meses que pague dentro de los primeros "pensionDia" días del mes.
+    // Opción 1: mantiene el valor 2026 pagando la matrícula COMPLETA hasta esta fecha
+    prontoPagoValor: 1187000,
+    prontoPagoHasta: (C.anio - 1) + "-12-18",
+    descuentos: false,                      // no hay otros descuentos
+    // Quien paga con el valor 2026 gana descuento mensual en la pensión,
+    // solo los meses que pague dentro de los primeros "pensionDia" días calendario.
     pensionDescPct: 5,
-    pensionDia: 6,
-    // Matrícula en dos cuotas (sin descuentos). Para matricular y guardar cupo: mínimo la mitad.
+    pensionDia: 7,
+    // Opción 2: valor 2027 en dos mitades, sin descuentos.
     dosCuotas: true,
-    cuota1Hasta: (C.anio - 1) + "-12-31",
-    cuota2Hasta: (C.anio) + "-01-31"
+    cuota1Desde: (C.anio - 1) + "-12-03",
+    cuota1Hasta: (C.anio - 1) + "-12-22",   // también es el plazo para apartar el cupo (mínimo 50 %)
+    cuota2Hasta: (C.anio) + "-01-18"
   };
 
   const CONFIG_BASE = {
@@ -123,9 +125,12 @@
   }
   // Descuentos que aplican a un estudiante (por tipo nuevo/continuidad)
   function descuentosPara(i, cfg, aplica) {
-    return Object.entries(cfg.matricula.descuentos || {})
-      .map(([id, d]) => Object.assign({ id }, d))
-      .filter(d => d.aplica === aplica && (!d.para || d.para === "todos" || d.para === i.tipoEstudiante) && Number(d.pct) > 0)
+    const mt = cfg.matricula, lista = Object.entries(mt.descuentos || {}).map(([id, d]) => Object.assign({ id }, d));
+    // Opción 1: valor 2026 fijo pagando la matrícula completa hasta la fecha indicada
+    if (aplica === "matricula" && Number(mt.prontoPagoValor) > 0)
+      lista.push({ id: "pp", nombre: "Valor 2026 — matrícula completa", aplica: "matricula", valor: Number(mt.prontoPagoValor), hasta: mt.prontoPagoHasta, para: "todos" });
+    return lista
+      .filter(d => d.aplica === aplica && (!d.para || d.para === "todos" || d.para === i.tipoEstudiante) && (Number(d.pct) > 0 || Number(d.valor) > 0))
       .sort((a, b) => String(a.hasta).localeCompare(String(b.hasta)));
   }
   // Calcula la factura de matrícula a una fecha dada (ISO yyyy-mm-dd)
@@ -133,12 +138,15 @@
     hoy = hoy || hoyISO();
     const v = cfg.matricula.valores[i.grado] || { matricula: 0, pension: 0 };
     const base = Number(v.matricula) || 0;
-    const descM = descuentosPara(i, cfg, "matricula");
-    const vigente = descM.filter(d => !d.hasta || hoy <= d.hasta).sort((a, b) => b.pct - a.pct)[0] || null;
-    const desc = vigente ? Math.round(base * vigente.pct / 100) : 0;
-    const escalas = descM.map(d => ({ nombre: d.nombre, hasta: d.hasta, pct: d.pct, total: base - Math.round(base * d.pct / 100), vigente: !d.hasta || hoy <= d.hasta }));
+    // total de cada descuento: valor fijo (valor 2026) o porcentaje
+    const totalCon = d => Number(d.valor) > 0 ? Math.min(base, Number(d.valor)) : base - Math.round(base * Number(d.pct) / 100);
+    const pctDe = d => Number(d.valor) > 0 ? Math.round((1 - totalCon(d) / (base || 1)) * 1000) / 10 : Number(d.pct);
+    const descM = descuentosPara(i, cfg, "matricula").map(d => Object.assign(d, { pct: pctDe(d) }));
+    const vigente = descM.filter(d => !d.hasta || hoy <= d.hasta).sort((a, b) => totalCon(a) - totalCon(b))[0] || null;
+    const desc = vigente ? base - totalCon(vigente) : 0;
+    const escalas = descM.map(d => ({ nombre: d.nombre, hasta: d.hasta, pct: d.pct, total: totalCon(d), vigente: !d.hasta || hoy <= d.hasta }));
     const mt = cfg.matricula, pension = Number(v.pension) || 0;
-    const pPct = Number(mt.pensionDescPct) || 0, pDia = Number(mt.pensionDia) || 6;
+    const pPct = Number(mt.pensionDescPct) || 0, pDia = Number(mt.pensionDia) || 7;
     return {
       base, desc, total: base - desc, vigente, escalas,
       pension, meses: Number(mt.mesesPension) || 10,
@@ -147,7 +155,9 @@
       descPension: descuentosPara(i, cfg, "pension"),
       // dos cuotas sin descuento; mínimo para matricular = la mitad
       dosCuotas: mt.dosCuotas !== false, cuota: Math.ceil(base / 2), minimo: Math.ceil(base / 2),
-      cuota1Hasta: mt.cuota1Hasta, cuota2Hasta: mt.cuota2Hasta,
+      cuota1Desde: mt.cuota1Desde, cuota1Hasta: mt.cuota1Hasta, cuota2Hasta: mt.cuota2Hasta,
+      // plazo para apartar el cupo pagando mínimo el 50 %
+      apartarHasta: mt.cuota1Hasta, apartarVencido: !!mt.cuota1Hasta && hoy > mt.cuota1Hasta,
       fechaLimite: mt.fechaLimite
     };
   }

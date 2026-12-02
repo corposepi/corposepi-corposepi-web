@@ -118,14 +118,16 @@
     const k = calcFactura(i, cfg);
     let caja = "";
     if (pago && pago.estado === "revision") caja = `<div class="aviso aviso-a">⏳ <b>Pago reportado, en revisión.</b> Reportó ${pesos(pago.valor)} el ${fecha(pago.fecha)} (${esc(pago.medio)}). Cuando CORPOSEPI lo apruebe podrá formalizar la matrícula con las firmas.</div>`;
+    // Pasado el plazo para apartar el cupo (mínimo 50 %), ya no se reciben pagos por aquí
+    else if (k.apartarVencido) caja = `<div class="aviso aviso-r">⛔ <b>El plazo para apartar el cupo venció el ${fecha(k.apartarHasta)}.</b> La entidad aliada solo permitía apartar cupos pagando mínimo el 50 % de la matrícula hasta esa fecha, por eso el cupo no quedó asegurado. Comuníquese con CORPOSEPI para saber si aún hay disponibilidad.</div>`;
     else caja = `${pago && pago.estado === "rechazado" ? `<div class="aviso aviso-r">El soporte de pago anterior no fue aprobado${pago.motivo ? ": <b>" + esc(pago.motivo) + "</b>" : ""}. Por favor repórtelo de nuevo.</div>` : ""}
       <form id="fpago" class="card" style="box-shadow:none;border:1.5px solid var(--linea)">
         <h2>Reportar pago de matrícula</h2>
         <p class="ayuda">Cuando haya pagado, suba la foto o PDF del comprobante. CORPOSEPI lo revisará y le habilitará el folio de matrícula.</p>
         <label class="f">¿Cómo pagó? <span class="req">*</span></label>
         <div class="chips" style="margin-bottom:12px">
-          <label><input type="radio" name="plan" value="contado" checked> De contado${k.vigente ? ` con descuento (${pesos(k.total)})` : ` (${pesos(k.total)})`}</label>
-          ${k.dosCuotas ? `<label><input type="radio" name="plan" value="cuotas"> 1.ª cuota — la mitad (${pesos(k.cuota)}), sin descuento</label>` : ""}
+          <label><input type="radio" name="plan" value="contado" checked> ${k.vigente ? `Matrícula completa con valor 2026 (${pesos(k.total)})` : `Matrícula ${C.anio} completa (${pesos(k.total)})`}</label>
+          ${k.dosCuotas ? `<label><input type="radio" name="plan" value="cuotas"> 1.er pago del 50 % de la matrícula ${C.anio} (${pesos(k.cuota)})</label>` : ""}
         </div>
         <div class="grid">
           <div class="c4"><label class="f">Valor pagado <span class="req">*</span></label><input name="valor" type="number" min="1" required value="${k.total}"></div>
@@ -138,7 +140,10 @@
         <div class="acciones"><span></span><button class="btn btn-p" id="b-pago">Enviar soporte de pago</button></div>
       </form>`;
     V.innerHTML = cab() + `<div class="card">${etapas(1)}
-      <div class="aviso aviso-ok">✅ <b>¡Cupo confirmado!</b> Esta es su factura de matrícula ${C.anio}. Fecha máxima para pagar y matricular: <b>${fecha(k.fechaLimite)}</b>.</div>
+      <div class="aviso aviso-ok">✅ <b>¡Cupo confirmado!</b> Esta es su factura de matrícula ${C.anio}.</div>
+      ${k.apartarHasta && !k.apartarVencido ? `<div class="aviso aviso-a" style="font-size:15px">⚠️ <b>Para apartar el cupo debe pagar mínimo el 50 % de la matrícula hasta el ${fecha(k.apartarHasta)}.</b>
+        <br>• ${k.vigente ? `<b>Opción 1:</b> pague la matrícula <b>completa hasta el ${fecha(k.vigente.hasta)}</b> y mantiene el valor 2026 (<b>${pesos(k.total)}</b>) con ${k.pensionDescPct}% de descuento en la pensión pagando en los primeros ${k.pensionDia} días de cada mes.` : `El valor 2026 ya no está vigente.`}
+        <br>• <b>Opción 2:</b> matrícula ${C.anio} de <b>${pesos(k.base)}</b> en dos pagos: 50 % (${pesos(k.cuota)}) ${k.cuota1Desde ? "del " + fecha(k.cuota1Desde) + " " : ""}al ${fecha(k.cuota1Hasta)} y 50 % hasta el ${fecha(k.cuota2Hasta)}. Sin descuento en la pensión.</div>` : ""}
       <div class="doc-vista" id="v-fact">${DOCS.factura(i, cfg)}</div>
       <div class="acciones" style="justify-content:flex-start"><button class="btn btn-a" id="b-impf">🖨️ Imprimir / guardar PDF</button>
         ${cfg.whatsappSecretaria ? `<a class="btn btn-ok" target="_blank" rel="noopener" href="https://wa.me/${telWa(cfg.whatsappSecretaria)}?text=${encodeURIComponent(`Hola, quiero pagar la matrícula ${C.anio} de ${nombreEst(i)} (factura ${i.factura.numero}). ¿Me envían los datos de pago?`)}">WhatsApp CORPOSEPI</a>` : ""}</div>
@@ -151,7 +156,9 @@
       const valor = Number(fp.valor.value), plan = fp.plan.value;
       if (valor < k.minimo) { $("#perr").innerHTML = `Para matricular y guardar el cupo debe pagar <b>como mínimo la mitad de la matrícula (${pesos(k.minimo)})</b>.`; $("#perr").hidden = false; return; }
       const kf = calcFactura(i, cfg, fp.fecha.value);
-      if (plan === "contado" && valor < kf.total && !confirm(`El valor de contado a esa fecha es ${pesos(kf.total)}. Con ${pesos(valor)} se registrará como primera cuota (sin descuento). ¿Continuar?`)) return;
+      if (k.apartarHasta && fp.fecha.value > k.apartarHasta) { $("#perr").innerHTML = `El plazo para apartar el cupo (mínimo 50 %) era hasta el <b>${fecha(k.apartarHasta)}</b>. Comuníquese con CORPOSEPI.`; $("#perr").hidden = false; return; }
+      if (plan === "cuotas" && k.cuota1Desde && fp.fecha.value < k.cuota1Desde) { $("#perr").innerHTML = `El 1.er pago del 50 % de la matrícula ${C.anio} se recibe desde el <b>${fecha(k.cuota1Desde)}</b>. Si quiere mantener el valor 2026, pague la matrícula completa (${pesos(k.total)}).`; $("#perr").hidden = false; return; }
+      if (plan === "contado" && valor < kf.total && !confirm(`El valor de la matrícula completa a esa fecha es ${pesos(kf.total)}. Con ${pesos(valor)} se registrará como 1.er pago del 50 % de la matrícula ${C.anio} (${pesos(kf.base)}), sin descuento en la pensión. ¿Continuar?`)) return;
       const b = $("#b-pago"); b.disabled = true; b.textContent = "Enviando…";
       try {
         const a = await archivoReducido(fp.soporte.files[0]);
