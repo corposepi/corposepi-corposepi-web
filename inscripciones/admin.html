@@ -95,6 +95,7 @@
     <div class="tt">Inscripciones <span class="anio"></span><small>CORPOSEPI · <span id="quien"></span></small></div>
     <div class="der">
       <button id="b-link">🔗 Copiar link</button>
+      <a href="guia.html" target="_blank" rel="noopener">📖 Guía para padres</a>
       <button id="b-wa">📲 Enviar a padres</button>
       <button id="b-csv">⬇️ Excel (CSV)</button>
       <button id="b-cfg">⚙️ Configuración</button>
@@ -347,7 +348,7 @@
       txt = `Hola ${i.acuNombre}. El cupo de ${est} en CORPOSEPI ${C.anio} está confirmado.\n\n` +
         (k.vigente ? `✅ *Opción 1:* pague la matrícula *completa hasta el ${fecha(k.vigente.hasta)}* y mantiene el valor 2026: *${pesos(k.total)}*. Además tiene *${k.pensionDescPct}% de descuento en la pensión* (${pesos(k.pensionConDesc)} en lugar de ${pesos(k.pension)}) cada mes que pague en los primeros ${k.pensionDia} días.\n\n` : "") +
         `📌 *Opción 2:* matrícula ${C.anio} de *${pesos(k.base)}* en dos pagos: 50 % (${pesos(k.cuota)}) ${k.cuota1Desde ? "del " + fecha(k.cuota1Desde) + " " : ""}al ${fecha(k.cuota1Hasta)} y 50 % hasta el ${fecha(k.cuota2Hasta)}. Pensión ${pesos(k.pension)} sin descuento.\n\n` +
-        `⚠️ *Para apartar el cupo con la entidad aliada debe pagar mínimo el 50 % hasta el ${fecha(k.apartarHasta)}.*\n\nAquí ve la factura, reporta el pago y luego formaliza la matrícula:\n${L}`; }
+        `⚠️ *Para apartar el cupo con la entidad aliada debe pagar mínimo el 50 % hasta el ${fecha(k.apartarHasta)}.*\n\nAquí ve la factura, reporta el pago y luego formaliza la matrícula:\n${L}\n\n📖 Guía paso a paso: ${linkForm}guia.html`; }
     else return "";
     return `<a class="btn btn-ok" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(txt)}">📲 ${lbl}</a>`;
   }
@@ -632,7 +633,7 @@
   };
 
   // ---------- compartir / exportar ----------
-  const textoPadres = () => `🏫 *CORPOSEPI* — Corporación de Servicios Educativos Pensamiento e Innovación · Madrid, Cundinamarca\n\nApreciados padres de familia: ya están abiertas las *inscripciones ${C.anio}*.\n\n📝 Diligencie el formulario en línea aquí:\n${linkForm}\n\n✅ La inscripción es *sin costo*. Al llenar el formulario recibe un código; CORPOSEPI revisará la inscripción y le *confirmará el cupo* en el servicio de apoyo educativo.\n\n¡Gracias por elegirnos!`;
+  const textoPadres = () => `🏫 *CORPOSEPI* — Corporación de Servicios Educativos Pensamiento e Innovación · Madrid, Cundinamarca\n\nApreciados padres de familia: ya están abiertas las *inscripciones ${C.anio}*.\n\n📝 Diligencie el formulario en línea aquí:\n${linkForm}\n\n✅ La inscripción es *sin costo*. Al llenar el formulario recibe un código; CORPOSEPI revisará la inscripción y le *confirmará el cupo* en el servicio de apoyo educativo.\n\n📖 Guía paso a paso (inscripción, matrícula y carné):\n${linkForm}guia.html\n\n¡Gracias por elegirnos!`;
   $("#b-link").onclick = async () => {
     try { await navigator.clipboard.writeText(linkForm); toast("Link copiado: " + linkForm); }
     catch (e) { prompt("Copie el link del formulario:", linkForm); }
