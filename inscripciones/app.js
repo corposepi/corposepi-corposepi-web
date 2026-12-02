@@ -157,7 +157,8 @@
     const escalas = descM.map(d => ({ nombre: d.nombre, hasta: d.hasta, pct: d.pct, total: totalCon(d), vigente: !d.hasta || hoy <= d.hasta }));
     const mt = cfg.matricula;
     // pensión según la modalidad del estudiante (si no tiene modalidad, la del grado)
-    const pension = Number((mt.pensionesModalidad || {})[i.modalidad]) || Number(v.pension) || 0;
+    const modal = i.modalidad === "Virtual" ? "Virtual personalizada" : i.modalidad;   // nombre anterior
+    const pension = Number((mt.pensionesModalidad || {})[modal]) || Number(v.pension) || 0;
     const pPct = Number(mt.pensionDescPct) || 0, pDia = Number(mt.pensionDia) || 7;
     return {
       base, desc, total: base - desc, vigente, escalas,
