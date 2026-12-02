@@ -25,7 +25,7 @@
   const VALORES_BASE = {};
   GRADOS.forEach(g => VALORES_BASE[g] = { matricula: 1305700, pension: 570900 });
 
-  // Medios de pago (solo Banco Caja Social). Se cambian en el panel → Configuración.
+  // Medios de pago: Banco Caja Social (cuenta, corresponsales, Mi Pago Amigo) o llave Bold. Se cambian en el panel → Configuración.
   const MEDIOS_PAGO = [
     "Banco Caja Social · Cuenta corriente N.° 21004370986 · Corporación de Servicios Educativos Pensamiento e Innovación · NIT 901.898.846-6",
     "Corresponsales Banco Caja Social: número de recaudo 15994084",

@@ -350,7 +350,7 @@
         (k.vigente ? `✅ *Opción 1:* pague la matrícula *completa hasta el ${fecha(k.vigente.hasta)}* y mantiene el valor 2026: *${pesos(k.total)}*. Además tiene *${k.pensionDescPct}% de descuento en la pensión* (${pesos(k.pensionConDesc)} en lugar de ${pesos(k.pension)}) cada mes que pague en los primeros ${k.pensionDia} días.\n\n` : "") +
         `📌 *Opción 2:* matrícula ${C.anio} de *${pesos(k.base)}* en dos pagos: 50 % (${pesos(k.cuota)}) ${k.cuota1Desde ? "del " + fecha(k.cuota1Desde) + " " : ""}al ${fecha(k.cuota1Hasta)} y 50 % hasta el ${fecha(k.cuota2Hasta)}. Pensión ${pesos(k.pension)} sin descuento.\n\n` +
         `⚠️ *Para apartar el cupo con la entidad aliada debe pagar mínimo el 50 % hasta el ${fecha(k.apartarHasta)}.*\n\n` +
-        `💳 *Cómo pagar (Banco Caja Social):*\n${String(cfg.matricula.mediosPago || "").split(/\n+/).filter(s => s.trim()).map(s => "• " + s).join("\n")}\n\nAquí ve la factura, reporta el pago y luego formaliza la matrícula:\n${L}\n\n📖 Guía paso a paso: ${linkForm}guia.html`; }
+        `💳 *Cómo pagar (Banco Caja Social o llave Bold):*\n${String(cfg.matricula.mediosPago || "").split(/\n+/).filter(s => s.trim()).map(s => "• " + s).join("\n")}\n\nAquí ve la factura, reporta el pago y luego formaliza la matrícula:\n${L}\n\n📖 Guía paso a paso: ${linkForm}guia.html`; }
     else return "";
     return `<a class="btn btn-ok" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(txt)}">📲 ${lbl}</a>`;
   }
