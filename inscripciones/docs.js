@@ -179,7 +179,15 @@
       <h3>DOCUMENTOS ENTREGADOS</h3>
       <table>${Object.values(m.docs || {}).map(d => `<tr><td>${esc(d.titulo)}</td><td>${d.ok ? "✔ Adjuntado" : "Pendiente"}</td></tr>`).join("")}</table>
       <h3>PAGO DE MATRÍCULA</h3>
-      <table>${[["Pago", i.pagoMatricula], ["2.ª cuota", i.pagoMatricula2]].filter(x => x[1]).map(([t, p]) => `<tr>${td(t === "Pago" ? "Factura " + ((i.factura && i.factura.numero) || "") : t, p.plan === "cuotas" ? "1.ª cuota (mitad)" : p.plan === "cuota2" ? "2.ª cuota" : "Contado")}${td("Valor pagado", pesos(p.valor))}${td("Fecha", p.fecha)}${td("Estado", p.estado === "aprobado" ? "Aprobado" : p.estado === "rechazado" ? "Rechazado" : "En revisión")}</tr>`).join("")}</table>
+      <table>${[["Pago", i.pagoMatricula], ["Segundo pago", i.pagoMatricula2]].filter(x => x[1]).map(([t, p]) => `<tr>${td(t === "Pago" ? "Factura " + ((i.factura && i.factura.numero) || "") : t, p.plan === "cuotas" ? "1.er pago (50 %)" : p.plan === "cuota2" ? "2.º pago (50 %)" : "Contado")}${td("Valor pagado", pesos(p.valor))}${td("Fecha", p.fecha)}${td("Estado", p.estado === "aprobado" ? "Aprobado" : p.estado === "rechazado" ? "Rechazado" : "En revisión")}</tr>`).join("")}
+        ${(() => {
+          // valor de la matrícula, pagado y saldo (la línea del saldo desaparece cuando se paga todo)
+          if (!cfg || !i.pagoMatricula || i.pagoMatricula.estado === "rechazado") return "";
+          const pl = planDe(i, cfg), sal = Math.max(0, pl.total - pl.pagado);
+          return `<tr>${td("Valor de la matrícula", pesos(pl.total))}${td("Total pagado (aprobado)", pesos(pl.pagado))}${sal > 0
+            ? `<td colspan="2" style="background:#fdecee"><b>Saldo pendiente</b><span style="font-weight:800;color:#a10f1f">${pesos(sal)}</span>${pl.cuotas ? ` — a más tardar el ${fecha(pl.k.cuota2Hasta)}` : ""}${pl.revision > 0 ? ` (${pesos(pl.revision)} en revisión)` : ""}</td>`
+            : `<td colspan="2"><b>Saldo</b>✔ Matrícula pagada completa</td>`}</tr>`;
+        })()}</table>
       <p class="legal">Con la firma de este folio, el estudiante y su familia formalizan la matrícula ${C.anio} en el servicio de apoyo educativo de CORPOSEPI®, aceptan el Proyecto Educativo, el Manual de Convivencia y el Modelo Educativo CORPOSEPI®, y declaran que la información suministrada es veraz. Datos tratados conforme a la Ley 1581 de 2012.</p>
       <div class="firmas-doc">${fs.map(x => firma((m.firmas || {})[x.k], x.rol, x.doc)).join("")}${firmaRep(cfg, m)}</div>
     </div>`;
