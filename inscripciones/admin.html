@@ -405,19 +405,20 @@
     on("#m-fact", () => imprimir(DOCS.factura(i, cfg)));
     on("#m-link", async () => { try { await navigator.clipboard.writeText(linkMat(i)); toast("Link copiado"); } catch (e) { prompt("Link de matrícula:", linkMat(i)); } });
     on("#m-soporte", async () => CPS.verArchivo(await Store.get(RD + "/" + i.codigo + "/soportePago")));
-    on("#m-aprobar", () => cambiar({ pagoMatricula: Object.assign({}, i.pagoMatricula, { estado: "aprobado", aprobado: new Date().toISOString(), aprobadoPor: usuario }) }, "Pago aprobado ✓ — avísele a la familia con el botón verde de WhatsApp"));
+    on("#m-aprobar", async () => {
+      const p = Object.assign({}, i.pagoMatricula, { estado: "aprobado", aprobado: new Date().toISOString(), aprobadoPor: usuario });
+      // desde el primer pago aprobado el estudiante queda en la cartera 2027 (con lo pagado y el saldo)
+      try { const extra = await registrarEnCartera(Object.assign({}, i, { pagoMatricula: p })); cambiar(Object.assign({ pagoMatricula: p }, extra), "Pago aprobado ✓ y registrado en la cartera " + C.anio + " — avísele a la familia con el botón verde de WhatsApp"); }
+      catch (e) { console.error(e); toast("No se pudo aprobar: " + e.message); }
+    });
     on("#m-rechazar", () => { const mo = prompt("Motivo del rechazo (la familia lo verá):"); if (mo) cambiar({ pagoMatricula: Object.assign({}, i.pagoMatricula, { estado: "rechazado", motivo: mo }) }, "Pago rechazado"); });
     on("#m-soporte2", async () => CPS.verArchivo(await Store.get(RD + "/" + i.codigo + "/soportePago2")));
     on("#m-rechazar2", () => { const mo = prompt("Motivo del rechazo (la familia lo verá):"); if (mo) cambiar({ pagoMatricula2: Object.assign({}, i.pagoMatricula2, { estado: "rechazado", motivo: mo }) }, "2.ª cuota rechazada"); });
     on("#m-aprobar2", async () => {
       const p2 = Object.assign({}, i.pagoMatricula2, { estado: "aprobado", aprobado: new Date().toISOString(), aprobadoPor: usuario });
-      // si la matrícula ya está confirmada, la 2.ª cuota se suma en la cartera 2027
-      if (m && m.carteraAplicada) {
-        const cc = String(i.acuCC || "").replace(/\D/g, ""), pg = (await Store.get("pagos_" + C.anio + "/f_" + cc)) || {};
-        await Store.patch("pagos_" + C.anio + "/f_" + cc, { matricula_total: (Number(pg.matricula_total) || 0) + (Number(p2.valor) || 0) });
-        p2.enCartera = true;
-      }
-      cambiar({ pagoMatricula2: p2 }, "2.ª cuota aprobada ✓");
+      // la 2.ª cuota se suma en la cartera 2027 (una sola vez)
+      try { const extra = await registrarEnCartera(Object.assign({}, i, { pagoMatricula2: p2 })); cambiar(Object.assign({ pagoMatricula2: p2 }, extra), "2.ª cuota aprobada ✓ y sumada en la cartera " + C.anio); }
+      catch (e) { console.error(e); toast("No se pudo aprobar: " + e.message); }
     });
     $$("#det [data-doc]").forEach(b => b.onclick = async () => CPS.verArchivo(await Store.get(RD + "/" + i.codigo + "/" + b.dataset.doc)));
     $$("#det [data-imp]").forEach(b => b.onclick = () => imprimir(b.dataset.imp === "folio" ? DOCS.folio(i, m) : b.dataset.imp === "contrato" ? DOCS.contrato(i, m, cfg) : DOCS.pagare(i, m)));
@@ -437,7 +438,47 @@
     });
   }
 
-  // Al confirmar: carné 2027 (nodo carnets_2027) + cartera 2027 (familias_2027 / pagos_2027). No toca nada de 2026.
+  // Cartera 2027 (familias_2027 / pagos_2027, mismo formato que la cartera actual). No toca nada de 2026.
+  // Crea o actualiza la familia y el estudiante según la opción escogida, y suma a "matricula_total"
+  // cada pago aprobado UNA sola vez (lo marca con enCartera). Devuelve los cambios para la inscripción.
+  async function registrarEnCartera(i, extra) {
+    extra = extra || {};
+    const A = C.anio, cc = String(i.acuCC || "").replace(/\D/g, "");
+    if (!cc) throw new Error("La inscripción no tiene cédula del acudiente");
+    const k = CPS.calcFactura(i, cfg, i.pagoMatricula && i.pagoMatricula.fecha);
+    const fam = await Store.get("familias_" + A + "/" + cc);
+    const hijos = (fam && fam.hijos) ? [].concat(fam.hijos).filter(Boolean) : [];
+    const pos = hijos.findIndex(h => h.doc === i.numDoc);
+    const hijo = Object.assign({}, pos >= 0 ? hijos[pos] : {}, {
+      nom: nombreEst(i).toUpperCase(), doc: i.numDoc, grado: String(i.grado).toUpperCase(), jornada: i.modalidad || "",
+      matricula: CPS.valorMatriculaFinal(i, cfg), pension: k.pension, inscripcion: i.codigo
+    });
+    if (extra.carnet) hijo.carnet = extra.carnet;
+    if (extra.folio) hijo.folio = extra.folio;
+    // descuento mensual en pensión solo con el valor 2026 (pagando hasta el día indicado de cada mes)
+    if (CPS.ganaDescPension(i, cfg, i.pagoMatricula)) { hijo.descPct = k.pensionDescPct; hijo.descDia = k.pensionDia; }
+    else { delete hijo.descPct; delete hijo.descDia; }
+    if (pos >= 0) hijos[pos] = hijo; else hijos.push(hijo);
+    if (fam) await Store.patch("familias_" + A + "/" + cc, { hijos });
+    else await Store.set("familias_" + A + "/" + cc, {
+      cc, padre: i.acuNombre || "", parentesco: i.acuParentesco || "", tipodoc: "CC", tel: i.acuTel || "", email: extra.email || i.acuCorreo || "",
+      direccion: i.direccion || "", barrio: i.barrio || "", estrato: "", ocupacion: "", observaciones: "Matrícula " + A + " en línea",
+      fechaReg: CPS.hoyISO(), inicio: 0, diaVence: "Día 5", hijos
+    });
+    // pagos aprobados que aún no están en la cartera
+    const patch = {}; let suma = 0;
+    ["pagoMatricula", "pagoMatricula2"].forEach(key => {
+      const p = i[key];
+      if (p && p.estado === "aprobado" && !p.enCartera) { suma += Number(p.valor) || 0; patch[key] = Object.assign({}, p, { enCartera: true }); }
+    });
+    if (suma) {
+      const pg = (await Store.get("pagos_" + A + "/f_" + cc)) || {};
+      await Store.patch("pagos_" + A + "/f_" + cc, { matricula_total: (Number(pg.matricula_total) || 0) + suma });
+    }
+    return patch;
+  }
+
+  // Al confirmar: carné 2027 (nodo carnets_2027) + datos de carné y folio en la cartera 2027.
   async function confirmarMatricula(i, m, usuario) {
     const A = C.anio, hoy = new Date();
     let id = m.carnet;
@@ -455,27 +496,11 @@
       };
       await Store.set("carnets_" + A + "/" + id, carnet);
     }
-    // Cartera 2027 — mismo formato que la cartera actual (familias_v3 / pagos_v3)
+    // Cartera 2027: el estudiante ya entró al aprobar el primer pago; aquí se le agregan carné y folio
+    // (y se suma cualquier pago aprobado que aún no estuviera en la cartera)
     if (!m.carteraAplicada) {
-      const cc = String(i.acuCC || "").replace(/\D/g, "");
-      const k = CPS.calcFactura(i, cfg, i.pagoMatricula && i.pagoMatricula.fecha);
-      const hijo = { nom: nombreEst(i).toUpperCase(), doc: i.numDoc, grado: String(i.grado).toUpperCase(), jornada: i.modalidad || "", matricula: CPS.valorMatriculaFinal(i, cfg), pension: k.pension, carnet: id, folio: m.folio };
-      // derecho al descuento mensual en pensión (pagando hasta el día indicado de cada mes)
-      if (CPS.ganaDescPension(i, cfg, i.pagoMatricula)) { hijo.descPct = k.pensionDescPct; hijo.descDia = k.pensionDia; }
-      const fam = await Store.get("familias_" + A + "/" + cc);
-      if (fam) {
-        const hijos = (fam.hijos || []).filter(h => h.doc !== hijo.doc); hijos.push(hijo);
-        await Store.patch("familias_" + A + "/" + cc, { hijos });
-      } else {
-        await Store.set("familias_" + A + "/" + cc, {
-          cc, padre: i.acuNombre || "", parentesco: i.acuParentesco || "", tipodoc: "CC", tel: i.acuTel || "", email: m.acuCorreo || i.acuCorreo || "",
-          direccion: i.direccion || "", barrio: i.barrio || "", estrato: "", ocupacion: "", observaciones: "Matrícula " + A + " en línea",
-          fechaReg: CPS.hoyISO(), inicio: 0, diaVence: "Día 5", hijos: [hijo]
-        });
-      }
-      const pg = (await Store.get("pagos_" + A + "/f_" + cc)) || {};
-      await Store.patch("pagos_" + A + "/f_" + cc, { matricula_total: (Number(pg.matricula_total) || 0) + CPS.pagadoMatricula(i, true) });
-      if (i.pagoMatricula2 && i.pagoMatricula2.estado === "aprobado") await Store.actualizar(i.codigo, { pagoMatricula2: Object.assign({}, i.pagoMatricula2, { enCartera: true }) });
+      const extra = await registrarEnCartera(i, { carnet: id, folio: m.folio, email: m.acuCorreo || "" });
+      if (Object.keys(extra).length) { await Store.actualizar(i.codigo, extra); Object.assign(i, extra); }
     }
     const r = Object.assign({}, m, { estado: "confirmada", confirmada: hoy.toISOString(), confirmadaPor: usuario, carnet: id, carteraAplicada: true });
     await Store.patch(RM + "/" + i.codigo, { estado: "confirmada", confirmada: r.confirmada, confirmadaPor: usuario, carnet: id, carteraAplicada: true });

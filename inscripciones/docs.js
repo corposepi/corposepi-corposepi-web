@@ -30,10 +30,63 @@
     return r;
   }
 
+  // ---------- FACTURA SEGÚN LA OPCIÓN ESCOGIDA (después de reportar el primer pago) ----------
+  // Datos del plan escogido: valor final, si es valor 2026, si es en dos pagos, pagado y saldo
+  function planDe(i, cfg) {
+    const pago = i.pagoMatricula, k = CPS.calcFactura(i, cfg, pago.fecha);
+    const total = CPS.valorMatriculaFinal(i, cfg), valor2026 = total < k.base;
+    const cuotas = !valor2026 && (pago.plan === "cuotas" || Number(pago.valor) < total);
+    const pagado = CPS.pagadoMatricula(i, true), revision = CPS.pagadoMatricula(i, false) - pagado;
+    // el saldo descuenta lo aprobado y lo que está en revisión (se muestra aparte)
+    return { k, total, valor2026, cuotas, pagado, revision, saldo: Math.max(0, total - pagado - revision), gana: CPS.ganaDescPension(i, cfg, pago) };
+  }
+  function facturaPlan(i, cfg) {
+    const f = i.factura || {}, pago = i.pagoMatricula, p2 = i.pagoMatricula2;
+    const { k, total, valor2026, cuotas, pagado, revision, saldo, gana } = planDe(i, cfg);
+    const est = p => !p ? "Pendiente" : p.estado === "aprobado" ? `✔ Pagado el ${fecha(p.fecha)}` : p.estado === "revision" ? `En revisión (reportado el ${fecha(p.fecha)})` : "Rechazado — repórtelo de nuevo";
+    const opcion = valor2026 ? "Opción 1 — Valor 2026 (matrícula completa)" : cuotas ? `Opción 2 — Matrícula ${C.anio} en dos pagos del 50 %` : `Matrícula ${C.anio} completa`;
+    const plan = cuotas
+      ? `<tr><td>1.er pago (50 %)</td><td class="num">${pesos(pago.valor)}</td><td>${est(pago)}</td></tr>
+         <tr><td>2.º pago (50 %) — hasta el <b>${fecha(k.cuota2Hasta)}</b></td><td class="num">${pesos(p2 ? p2.valor : total - Number(pago.valor))}</td><td>${est(p2)}</td></tr>`
+      : `<tr><td>Pago único${valor2026 ? " (valor 2026)" : ""}</td><td class="num">${pesos(pago.valor)}</td><td>${est(pago)}</td></tr>`;
+    const estado = revision > 0 ? "Pago en revisión" : saldo <= 0 ? "PAGADA" : "Abono " + pesos(pagado) + " · saldo " + pesos(saldo);
+    return `<div class="hoja factura">
+      ${encabezado("FACTURA DE MATRÍCULA " + C.anio, "N.° " + esc(f.numero || "—"))}
+      <table class="fx-meta"><tr>
+        <td><b>Fecha de expedición</b>${fecha(f.fecha || new Date().toISOString())}</td>
+        <td><b>Opción escogida</b>${esc(opcion)}</td>
+        <td><b>Código de inscripción</b>${esc(i.codigo)}</td>
+        <td><b>Estado</b>${estado}</td></tr></table>
+      <h3>ADQUIRIENTE</h3>
+      <table><tr><td><b>Nombre / Razón social</b>${esc(i.acuNombre)}</td><td><b>C.C.</b>${esc(i.acuCC)}</td><td><b>Teléfono</b>${esc(i.acuTel)}</td><td><b>Correo</b>${esc(i.acuCorreo) || "—"}</td></tr>
+        <tr><td colspan="2"><b>Dirección</b>${esc(i.direccion)} · ${esc(i.barrio)}</td><td colspan="2"><b>Estudiante</b>${esc(nombreEst(i))} · ${esc(i.tipoDoc)} ${esc(i.numDoc)}</td></tr></table>
+      <h3>DETALLE</h3>
+      <table class="fx-items"><tr class="th"><td>Descripción</td><td>Cant.</td><td class="num">Valor unitario</td><td class="num">Total</td></tr>
+        <tr><td>Matrícula ${C.anio} — Servicio de apoyo educativo<br><small>Grado ${esc(i.grado)} · ${esc(nivelDe(i.grado))} · Modalidad ${esc(i.modalidad || "—")} · ${esc(TIPOS[i.tipoEstudiante] || "")}</small></td><td>1</td><td class="num">${pesos(k.base)}</td><td class="num">${pesos(k.base)}</td></tr>
+        ${valor2026 ? `<tr><td colspan="3" class="num">Mantiene el valor 2026 (matrícula pagada completa a tiempo)</td><td class="num">- ${pesos(k.base - total)}</td></tr>` : ""}
+        <tr><td colspan="3" class="num">IVA (servicio educativo excluido, Art. 476 E.T.)</td><td class="num">$ 0</td></tr>
+        <tr class="tot"><td colspan="3" class="num">VALOR DE LA MATRÍCULA</td><td class="num">${pesos(total)}</td></tr></table>
+      <h3>${cuotas ? "PLAN DE PAGOS" : "PAGO"}</h3>
+      <table class="fx-items">${plan}
+        <tr><td colspan="2" class="num">Pagado (aprobado por CORPOSEPI)</td><td class="num">${pesos(pagado)}</td></tr>
+        ${revision > 0 ? `<tr><td colspan="2" class="num">En revisión</td><td class="num">${pesos(revision)}</td></tr>` : ""}
+        <tr class="tot"><td colspan="2" class="num">SALDO PENDIENTE</td><td class="num">${pesos(saldo)}</td></tr></table>
+      ${saldo > 0 && cuotas ? `<p class="legal">El saldo de ${pesos(saldo)} se paga a más tardar el <b>${fecha(k.cuota2Hasta)}</b>.</p>` : ""}
+      <h3>PENSIONES ${C.anio}</h3>
+      <p class="legal">Pensión mensual del servicio de apoyo educativo, modalidad <b>${esc(i.modalidad || "Presencial")}</b>, ${k.meses} meses (febrero a noviembre):
+        ${gana ? `<b>${pesos(k.pensionConDesc)}</b> pagando dentro de los primeros <b>${k.pensionDia} días calendario</b> de cada mes (${k.pensionDescPct}% de descuento por pagar la matrícula con el valor 2026). Si un mes se paga después del día ${k.pensionDia}, ese mes es de ${pesos(k.pension)}.`
+               : `<b>${pesos(k.pension)}</b>, pagadera dentro de los primeros ${k.pensionDia} días calendario de cada mes.`}</p>
+      ${saldo > 0 ? `<h3>MEDIOS DE PAGO</h3><p class="legal">${CPS.mediosHTML(cfg.matricula.mediosPago)}</p>` : ""}
+      <p class="legal"><i>Documento de cobro interno de CORPOSEPI. La factura electrónica con validez ante la DIAN se emite al confirmar el pago. Valor de la matrícula: ${esc(enLetras(total).toLowerCase())} m/cte.</i></p>
+    </div>`;
+  }
+
   // ---------- FACTURA DE MATRÍCULA (estilo factura electrónica, documento interno) ----------
   function factura(i, cfg) {
-    const f = i.factura || {}, k = CPS.calcFactura(i, cfg);
     const pago = i.pagoMatricula;
+    // con un pago reportado (no rechazado), la factura queda solo con la opción que escogió el padre
+    if (pago && pago.estado !== "rechazado") return facturaPlan(i, cfg);
+    const f = i.factura || {}, k = CPS.calcFactura(i, cfg);
     return `<div class="hoja factura">
       ${encabezado("FACTURA DE MATRÍCULA " + C.anio, "N.° " + esc(f.numero || "—"))}
       <table class="fx-meta"><tr>
@@ -176,5 +229,5 @@
     });
   }
 
-  window.DOCS = { factura, folio, contrato, pagare, carne, pintarQR, firmantes };
+  window.DOCS = { factura, planDe, folio, contrato, pagare, carne, pintarQR, firmantes };
 })();
