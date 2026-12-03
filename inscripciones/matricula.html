@@ -171,7 +171,7 @@
         <div class="grid">
           <div class="c4"><label class="f">Valor pagado <span class="req">*</span></label><input name="valor" type="number" min="1" required value="${k.total}"></div>
           <div class="c4"><label class="f">Fecha del pago <span class="req">*</span></label><input name="fecha" type="date" required value="${CPS.hoyISO()}" max="${CPS.hoyISO()}"></div>
-          <div class="c4"><label class="f">Medio <span class="req">*</span></label><select name="medio" required><option>Transferencia</option><option>Consignación</option><option>Nequi / Daviplata</option><option>PSE</option><option>Efectivo</option></select></div>
+          <div class="c4"><label class="f">Medio <span class="req">*</span></label><select name="medio" required><option>Transferencia a la cuenta Banco Caja Social</option><option>Corresponsal Banco Caja Social</option><option>Mi Pago Amigo (en línea)</option><option>Llave Bold</option></select></div>
           <div class="c6"><label class="f">Referencia / N.° de comprobante</label><input name="ref"></div>
           <div class="c6"><label class="f">Soporte del pago <span class="req">*</span></label><input name="soporte" type="file" accept="image/*,application/pdf" required></div>
         </div>
@@ -228,8 +228,8 @@
     const borrador = { acuExpedida: prev.acuExpedida || "", acuCorreo: prev.acuCorreo || (DOCS.responsable(i) || {}).correo || i.acuCorreo || "", folio: "(se asigna al enviar)", firmas: {} };
     V.innerHTML = cab() + `<div class="card">${etapas(3)}
       ${prev.estado === "correccion" ? `<div class="aviso aviso-r">CORPOSEPI pidió una corrección${prev.motivo ? ": <b>" + esc(prev.motivo) + "</b>" : ""}. Revise y envíe de nuevo.</div>` : ""}
-      <div class="aviso aviso-ok">✅ <b>Pago aprobado.</b> Ahora formalice la matrícula: los datos de la inscripción ya están cargados, solo falta adjuntar documentos y firmar.</div>
-      ${cajaSaldo()}
+      <div class="aviso aviso-ok">✅ <b>Pago aprobado.</b> Ahora formalice la matrícula: los datos de la inscripción ya están cargados, solo falta adjuntar documentos y firmar.${i.pagoMatricula && i.pagoMatricula.plan === "cuotas" ? `<br>📅 El 2.º pago del 50 % es para enero (a más tardar el ${fecha(calcFactura(i, cfg).cuota2Hasta)}); no tiene que pagarlo ahora.` : ""}</div>
+      ${i.pagoMatricula && i.pagoMatricula.plan === "cuotas" ? "" : cajaSaldo()}
       <h2>Folio de matrícula</h2>
       <p class="ayuda">N.° de folio: <b>se asigna automáticamente al enviar</b>. Los datos vienen de su inscripción; si algo cambió, avísele a CORPOSEPI.</p>
       <dl class="datos" style="max-width:none">
@@ -268,7 +268,8 @@
         <div class="firma-pad" data-f="${f.k}"><canvas></canvas><button type="button" class="mini-btn borrar">Borrar</button></div></div>`).join("")}
 
       <div id="merr" class="aviso aviso-r" hidden></div>
-      <div class="acciones"><span></span><button class="btn btn-p" id="b-enviar">Enviar matrícula ✓</button></div></div>`;
+      <div class="acciones"><span></span><button class="btn btn-p" id="b-enviar">Enviar matrícula ✓</button></div></div>
+      ${i.pagoMatricula && i.pagoMatricula.plan === "cuotas" ? `<div class="card">${cajaSaldo()}</div>` : ""}`;
 
     const vistaDocs = () => {
       borrador.acuExpedida = $("#m-exp").value.trim(); borrador.acuCorreo = $("#m-correo").value.trim();
@@ -352,16 +353,19 @@
     }
     const total = CPS.valorMatriculaFinal(i, cfg), pag = CPS.pagadoMatricula(i, false), saldo = Math.max(0, total - pag), k = calcFactura(i, cfg);
     if (saldo <= 0) return p2 && p2.estado === "revision" ? `<div class="aviso aviso-a">⏳ 2.ª cuota reportada (${pesos(p2.valor)}), en revisión.</div>` : `<div class="aviso aviso-ok">✅ Matrícula pagada completa (dos cuotas).</div>`;
-    return `<div class="card" style="box-shadow:none;border:1.5px solid var(--linea)">
-      <h2>Saldo de matrícula: ${pesos(saldo)}</h2>
-      <p class="ayuda">Pagó la matrícula en dos cuotas. La <b>2.ª cuota</b> vence el <b>${fecha(k.cuota2Hasta)}</b>.${p2 && p2.estado === "rechazado" ? ` <b style="color:var(--rojo)">El soporte anterior no fue aprobado: ${esc(p2.motivo || "")}</b>` : ""}</p>
-      <form id="fpago2"><div class="grid">
+    // Aviso informativo (no es un cobro inmediato): el 2.º 50 % se paga en enero. El formulario queda plegado.
+    const rech = p2 && p2.estado === "rechazado";
+    return `<div class="aviso aviso-i" style="font-size:15px">📅 <b>Su cupo ya quedó apartado</b> con el 1.er pago del 50 %.
+      <br>El <b>2.º pago (${pesos(saldo)})</b> se hace <b>en enero, a más tardar el ${fecha(k.cuota2Hasta)}</b>. <b>No tiene que pagarlo ahora.</b>
+      ${rech ? `<br><b style="color:var(--rojo)">⚠️ El soporte del 2.º pago que envió no fue aprobado: ${esc(p2.motivo || "")}. Repórtelo de nuevo.</b>` : ""}
+      <details style="margin-top:10px" ${rech ? "open" : ""}><summary class="mini-btn" style="display:inline-block;cursor:pointer">Ya hice el 2.º pago: reportarlo</summary>
+      <form id="fpago2" style="margin-top:10px"><div class="grid">
         <div class="c4"><label class="f">Valor <span class="req">*</span></label><input name="valor" type="number" min="1" required value="${saldo}"></div>
         <div class="c4"><label class="f">Fecha del pago <span class="req">*</span></label><input name="fecha" type="date" required value="${CPS.hoyISO()}" max="${CPS.hoyISO()}"></div>
-        <div class="c4"><label class="f">Medio <span class="req">*</span></label><select name="medio"><option>Transferencia</option><option>Consignación</option><option>Nequi / Daviplata</option><option>PSE</option><option>Efectivo</option></select></div>
+        <div class="c4"><label class="f">Medio <span class="req">*</span></label><select name="medio"><option>Transferencia a la cuenta Banco Caja Social</option><option>Corresponsal Banco Caja Social</option><option>Mi Pago Amigo (en línea)</option><option>Llave Bold</option></select></div>
         <div class="c6"><label class="f">Referencia</label><input name="ref"></div>
         <div class="c6"><label class="f">Soporte <span class="req">*</span></label><input name="soporte" type="file" accept="image/*,application/pdf" required></div>
-      </div><div class="acciones"><span></span><button class="btn btn-p" id="b-pago2">Enviar soporte de la 2.ª cuota</button></div></form></div>`;
+      </div><div class="acciones"><span></span><button class="btn btn-p" id="b-pago2">Enviar soporte del 2.º pago</button></div></form></details></div>`;
   }
   function enlazarSaldo() {
     const f2 = $("#fpago2"); if (!f2) return;
