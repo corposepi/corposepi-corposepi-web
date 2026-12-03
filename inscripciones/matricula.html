@@ -110,8 +110,46 @@
     const pago = i.pagoMatricula;
     if (m && m.estado === "confirmada") return pintarFinal(m);
     if (m && m.estado === "enviada") return pintarEnviada(m);
+    // Primero se define el responsable financiero: a su nombre va la factura
+    if (!DOCS.responsable(i)) return pintarResponsable(pago && pago.estado === "aprobado");
     if (pago && pago.estado === "aprobado") return pintarMatricula(m);
     pintarFactura(pago);
+  }
+
+  // ---------- Responsable financiero ----------
+  function pintarResponsable(aprobado) {
+    const ops = DOCS.opcionesResponsable(i);
+    V.innerHTML = cab() + `<div class="card">${etapas(aprobado ? 3 : 1)}
+      <form id="fresp">
+        <h2>¿Quién es el responsable financiero?</h2>
+        <p class="ayuda">Es la persona que asume los pagos de matrícula y pensiones. <b>A su nombre sale la factura</b> y su firma es obligatoria en el contrato y el pagaré.</p>
+        <div class="chips" style="flex-direction:column;align-items:stretch">${ops.map((o, n) => `<label style="border-radius:12px"><input type="radio" name="resp" value="${n}" ${ops.length === 1 ? "checked" : ""}>
+          <span><b>${esc(o.nombre)}</b> — ${esc(o.rol)}${o.cc ? " · C.C. " + esc(o.cc) : ""}</span></label>`).join("")}</div>
+        <div class="grid" style="margin-top:14px">
+          <div class="c4"><label class="f">Cédula del responsable <span class="req">*</span></label><input name="cc" required inputmode="numeric"></div>
+          <div class="c4"><label class="f">Celular <span class="req">*</span></label><input name="tel" required type="tel" inputmode="tel"></div>
+          <div class="c4"><label class="f">Correo (para la factura electrónica)</label><input name="correo" type="email"></div>
+        </div>
+        <div id="rerr" class="aviso aviso-r" hidden style="margin-top:12px"></div>
+        <div class="acciones"><span></span><button class="btn btn-p" id="b-resp">Continuar →</button></div>
+      </form></div>`;
+    const F = $("#fresp");
+    const llenar = () => { const o = ops[Number((F.querySelector('input[name="resp"]:checked') || {}).value)]; if (!o) return; F.cc.value = o.cc || ""; F.tel.value = o.tel || ""; F.correo.value = o.correo || ""; };
+    $$('#fresp input[name="resp"]').forEach(r => r.onchange = llenar); llenar();
+    F.onsubmit = async ev => {
+      ev.preventDefault();
+      const sel = F.querySelector('input[name="resp"]:checked');
+      if (!sel) { $("#rerr").textContent = "Elija quién es el responsable financiero."; $("#rerr").hidden = false; return; }
+      const o = ops[Number(sel.value)], cc = F.cc.value.replace(/\D/g, "");
+      if (cc.length < 5) { $("#rerr").textContent = "Escriba la cédula del responsable financiero."; $("#rerr").hidden = false; return; }
+      if (F.tel.value.replace(/\D/g, "").length < 7) { $("#rerr").textContent = "Escriba el celular del responsable financiero."; $("#rerr").hidden = false; return; }
+      const b = $("#b-resp"); b.disabled = true;
+      try {
+        const factura = Object.assign({}, i.factura || {}, { responsable: { k: o.k, nombre: o.nombre, cc, tel: F.tel.value.trim(), correo: F.correo.value.trim() } });
+        await Store.actualizar(codigo, { factura });
+        await recargar(); window.scrollTo({ top: 0, behavior: "smooth" });
+      } catch (e) { console.error(e); $("#rerr").textContent = "No se pudo guardar. Intente de nuevo."; $("#rerr").hidden = false; b.disabled = false; }
+    };
   }
 
   // ---------- Etapa 2: factura + pago ----------
@@ -187,7 +225,7 @@
     const subidos = (await Store.get(RD + "/" + codigo + "/_lista")) || {};
     const reqs = docsRequeridos(), fs = DOCS.firmantes(i);
     const firmas = {};
-    const borrador = { acuExpedida: prev.acuExpedida || "", acuCorreo: prev.acuCorreo || i.acuCorreo || "", folio: "(se asigna al enviar)", firmas: {} };
+    const borrador = { acuExpedida: prev.acuExpedida || "", acuCorreo: prev.acuCorreo || (DOCS.responsable(i) || {}).correo || i.acuCorreo || "", folio: "(se asigna al enviar)", firmas: {} };
     V.innerHTML = cab() + `<div class="card">${etapas(3)}
       ${prev.estado === "correccion" ? `<div class="aviso aviso-r">CORPOSEPI pidió una corrección${prev.motivo ? ": <b>" + esc(prev.motivo) + "</b>" : ""}. Revise y envíe de nuevo.</div>` : ""}
       <div class="aviso aviso-ok">✅ <b>Pago aprobado.</b> Ahora formalice la matrícula: los datos de la inscripción ya están cargados, solo falta adjuntar documentos y firmar.</div>
@@ -199,11 +237,12 @@
         <dt>Grado del servicio de apoyo educativo</dt><dd>${esc(i.grado)} · ${esc(CPS.nivelDe(i.grado))}</dd>
         <dt>Modalidad</dt><dd>${esc(i.modalidad || "—")}</dd>
         <dt>Acudiente</dt><dd>${esc(i.acuNombre)} · C.C. ${esc(i.acuCC)} · ${esc(i.acuTel)}</dd>
+        <dt>Responsable financiero</dt><dd>${esc(DOCS.respOAcudiente(i).nombre)} · C.C. ${esc(DOCS.respOAcudiente(i).cc)} · ${esc(DOCS.respOAcudiente(i).tel)}</dd>
         <dt>Madre / Padre</dt><dd>${esc([i.madreNombre, i.padreNombre].filter(Boolean).join(" · ") || "—")}</dd>
       </dl>
       <div class="grid">
-        <div class="c6"><label class="f">Cédula del acudiente expedida en <span class="req">*</span></label><input id="m-exp" value="${esc(borrador.acuExpedida)}" placeholder="Ej.: Madrid"></div>
-        <div class="c6"><label class="f">Correo del acudiente</label><input id="m-correo" type="email" value="${esc(borrador.acuCorreo)}"></div>
+        <div class="c6"><label class="f">Cédula del responsable financiero expedida en <span class="req">*</span></label><input id="m-exp" value="${esc(borrador.acuExpedida)}" placeholder="Ej.: Madrid"></div>
+        <div class="c6"><label class="f">Correo del responsable financiero</label><input id="m-correo" type="email" value="${esc(borrador.acuCorreo)}"></div>
       </div>
 
       <h2 style="margin-top:22px">Documentos</h2>
@@ -219,11 +258,11 @@
 
       <h2 style="margin-top:12px">Pagaré y carta de instrucciones</h2>
       <details><summary class="mini-btn" style="display:inline-block;cursor:pointer">Leer el pagaré y la carta</summary><div class="doc-vista" id="v-pagare" style="margin-top:10px"></div></details>
-      <label class="check" style="margin-top:10px"><input type="checkbox" id="ac-pagare"><span>Como acudiente, <b>suscribo el pagaré en blanco y su carta de instrucciones</b> como garantía del contrato.</span></label>
+      <label class="check" style="margin-top:10px"><input type="checkbox" id="ac-pagare"><span>Como responsable financiero, <b>suscribo el pagaré en blanco y su carta de instrucciones</b> como garantía del contrato.</span></label>
       <label class="check"><input type="checkbox" id="ac-folio"><span>Declaramos que la información es veraz y <b>formalizamos la matrícula ${C.anio}</b>.</span></label>
 
       <h2 style="margin-top:12px">Firmas</h2>
-      <p class="ayuda">Firme con el dedo o el mouse dentro de cada recuadro. La firma del acudiente se usa en el folio, el contrato, el pagaré y la carta.</p>
+      <p class="ayuda">Firme con el dedo o el mouse dentro de cada recuadro. La firma del responsable financiero se usa en el contrato, el pagaré y la carta; todos los firmantes firman el folio.</p>
       ${fs.map(f => `<div class="firma-caja"><h4>${esc(f.rol)} ${f.req ? '<span class="req">*</span>' : '<small style="color:var(--gris);font-weight:400">(si está presente)</small>'}</h4>
         <div class="nota" style="margin:0 0 6px">${esc(f.nombre)} · ${esc(f.doc)}</div>
         <div class="firma-pad" data-f="${f.k}"><canvas></canvas><button type="button" class="mini-btn borrar">Borrar</button></div></div>`).join("")}
@@ -235,7 +274,7 @@
       borrador.acuExpedida = $("#m-exp").value.trim(); borrador.acuCorreo = $("#m-correo").value.trim();
       borrador.firmas = Object.fromEntries(Object.entries(firmas).filter(([, v]) => v.img).map(([k, v]) => [k, v]));
       $("#v-contrato").innerHTML = DOCS.contrato(i, borrador, cfg);
-      $("#v-pagare").innerHTML = DOCS.pagare(i, borrador);
+      $("#v-pagare").innerHTML = DOCS.pagare(i, borrador, cfg);
     };
     vistaDocs();
     enlazarSaldo();
@@ -347,7 +386,7 @@
   }
   function enlazarImp(m) {
     $$("[data-imp]").forEach(b => b.onclick = () => imprimir(
-      b.dataset.imp === "folio" ? DOCS.folio(i, m) : b.dataset.imp === "contrato" ? DOCS.contrato(i, m, cfg) : b.dataset.imp === "pagare" ? DOCS.pagare(i, m) : DOCS.factura(i, cfg)));
+      b.dataset.imp === "folio" ? DOCS.folio(i, m, cfg) : b.dataset.imp === "contrato" ? DOCS.contrato(i, m, cfg) : b.dataset.imp === "pagare" ? DOCS.pagare(i, m, cfg) : DOCS.factura(i, cfg)));
   }
   function pintarEnviada(m) {
     V.innerHTML = cab() + `<div class="card">${etapas(4)}

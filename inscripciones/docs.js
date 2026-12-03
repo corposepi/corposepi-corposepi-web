@@ -17,8 +17,34 @@
     return `<div class="firma-doc">${f && f.img ? `<img src="${esc(f.img)}" alt="Firma">` : `<div style="height:52px"></div>`}
       <div class="linea"><b>${esc(f && f.nombre) || rol}</b><br>${rol}${extra ? "<br>" + extra : ""}${f && f.fecha ? `<br><small>Firmado en línea: ${fecha(f.fecha, true)}</small>` : ""}</div></div>`;
   }
+  // ---------- Responsable financiero: a su nombre va la factura y su firma es obligatoria ----------
+  // Se guarda en la inscripción: i.factura.responsable = { k, nombre, cc, tel, correo }
+  const responsable = i => (i && i.factura && i.factura.responsable) || null;
+  function datosDe(i, k) {
+    if (k === "madre") return { cc: i.madreCC, tel: i.madreCel || i.madreTel, correo: i.madreCorreo };
+    if (k === "padre") return { cc: i.padreCC, tel: i.padreCel || i.padreTel, correo: i.padreCorreo };
+    return { cc: i.acuCC, tel: i.acuTel, correo: i.acuCorreo };
+  }
+  // Responsable financiero o, si aún no se ha definido, el acudiente
+  function respOAcudiente(i) {
+    return responsable(i) || Object.assign({ k: "acudiente", nombre: i.acuNombre }, datosDe(i, "acudiente"));
+  }
+  // Personas que pueden ser responsable financiero (acudiente, madre y padre, sin repetir)
+  function opcionesResponsable(i) {
+    return firmantes(i, true).filter(f => f.k !== "estudiante").map(f => Object.assign({ k: f.k, rol: f.rol, nombre: f.nombre }, datosDe(i, f.k)));
+  }
+
+  // ---------- Firma digital de CORPOSEPI (representante legal) ----------
+  // Se sube en el panel (Configuración) y aparece sola cuando la familia ya firmó el documento.
+  const familiaFirmo = m => !!(m && m.firmas && Object.keys(m.firmas).length);
+  function firmaRep(cfg, m, rol) {
+    const fr = (cfg && cfg.firmaCorposepi) || {};
+    const img = fr.img && /^data:image\/(png|jpeg);base64,/.test(fr.img) && familiaFirmo(m) ? `<img src="${esc(fr.img)}" alt="Firma CORPOSEPI">` : `<div style="height:52px"></div>`;
+    return `<div class="firma-doc">${img}<div class="linea"><b>${esc(fr.nombre || REP)}</b><br>${esc(rol || ((fr.cargo || "Representante Legal") + " — CORPOSEPI®"))}</div></div>`;
+  }
+
   // Quién es el acudiente frente a madre/padre
-  function firmantes(i) {
+  function firmantes(i, sinResp) {
     const r = [{ k: "estudiante", rol: "Estudiante", nombre: nombreEst(i), doc: (i.tipoDoc || "") + " " + (i.numDoc || ""), req: true },
                { k: "acudiente", rol: "Acudiente (" + (i.acuParentesco || "") + ")", nombre: i.acuNombre, doc: "C.C. " + (i.acuCC || ""), req: true }];
     const n = s => String(s || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
@@ -27,6 +53,9 @@
     const mismo = (cc, nom) => (d(cc) && d(cc) === d(i.acuCC)) || (!d(cc) && n(nom) === n(i.acuNombre));
     if (i.madreNombre && !mismo(i.madreCC, i.madreNombre)) r.push({ k: "madre", rol: "Madre", nombre: i.madreNombre, doc: "C.C. " + (i.madreCC || ""), req: false });
     if (i.padreNombre && !mismo(i.padreCC, i.padreNombre)) r.push({ k: "padre", rol: "Padre", nombre: i.padreNombre, doc: "C.C. " + (i.padreCC || ""), req: false });
+    // el responsable financiero firma siempre
+    const rf = !sinResp && responsable(i), x = rf && r.find(f => f.k === rf.k);
+    if (x) { x.req = true; x.rol += " · Responsable financiero"; if (rf.cc) x.doc = "C.C. " + rf.cc; }
     return r;
   }
 
@@ -57,8 +86,8 @@
         <td><b>Opción escogida</b>${esc(opcion)}</td>
         <td><b>Código de inscripción</b>${esc(i.codigo)}</td>
         <td><b>Estado</b>${estado}</td></tr></table>
-      <h3>ADQUIRIENTE</h3>
-      <table><tr><td><b>Nombre / Razón social</b>${esc(i.acuNombre)}</td><td><b>C.C.</b>${esc(i.acuCC)}</td><td><b>Teléfono</b>${esc(i.acuTel)}</td><td><b>Correo</b>${esc(i.acuCorreo) || "—"}</td></tr>
+      <h3>ADQUIRIENTE — RESPONSABLE FINANCIERO</h3>
+      <table><tr><td><b>Nombre / Razón social</b>${esc(respOAcudiente(i).nombre)}</td><td><b>C.C.</b>${esc(respOAcudiente(i).cc)}</td><td><b>Teléfono</b>${esc(respOAcudiente(i).tel)}</td><td><b>Correo</b>${esc(respOAcudiente(i).correo) || "—"}</td></tr>
         <tr><td colspan="2"><b>Dirección</b>${esc(i.direccion)} · ${esc(i.barrio)}</td><td colspan="2"><b>Estudiante</b>${esc(nombreEst(i))} · ${esc(i.tipoDoc)} ${esc(i.numDoc)}</td></tr></table>
       <h3>DETALLE</h3>
       <table class="fx-items"><tr class="th"><td>Descripción</td><td>Cant.</td><td class="num">Valor unitario</td><td class="num">Total</td></tr>
@@ -94,8 +123,8 @@
         <td><b>Fecha máxima de pago</b>${fecha(k.fechaLimite)}</td>
         <td><b>Código de inscripción</b>${esc(i.codigo)}</td>
         <td><b>Estado</b>${(() => { const pag = CPS.pagadoMatricula(i, true); return pag > 0 && pag >= CPS.valorMatriculaFinal(i, cfg) ? "PAGADA" : pag > 0 ? "Abono " + pesos(pag) : pago && pago.estado === "revision" ? "Pago en revisión" : "Pendiente de pago"; })()}</td></tr></table>
-      <h3>ADQUIRIENTE</h3>
-      <table><tr><td><b>Nombre / Razón social</b>${esc(i.acuNombre)}</td><td><b>C.C.</b>${esc(i.acuCC)}</td><td><b>Teléfono</b>${esc(i.acuTel)}</td><td><b>Correo</b>${esc(i.acuCorreo) || "—"}</td></tr>
+      <h3>ADQUIRIENTE — RESPONSABLE FINANCIERO</h3>
+      <table><tr><td><b>Nombre / Razón social</b>${esc(respOAcudiente(i).nombre)}</td><td><b>C.C.</b>${esc(respOAcudiente(i).cc)}</td><td><b>Teléfono</b>${esc(respOAcudiente(i).tel)}</td><td><b>Correo</b>${esc(respOAcudiente(i).correo) || "—"}</td></tr>
         <tr><td colspan="2"><b>Dirección</b>${esc(i.direccion)} · ${esc(i.barrio)}</td><td colspan="2"><b>Estudiante</b>${esc(nombreEst(i))} · ${esc(i.tipoDoc)} ${esc(i.numDoc)}</td></tr></table>
       <h3>DETALLE</h3>
       <table class="fx-items"><tr class="th"><td>Descripción</td><td>Cant.</td><td class="num">Valor unitario</td><td class="num">Total</td></tr>
@@ -123,7 +152,7 @@
   }
 
   // ---------- FOLIO DE MATRÍCULA ----------
-  function folio(i, m) {
+  function folio(i, m, cfg) {
     const td = (t, v, cs) => `<td${cs ? ` colspan="${cs}"` : ""}><b>${t}</b>${esc(v) || "&nbsp;"}</td>`;
     const fs = firmantes(i);
     return `<div class="hoja">
@@ -143,7 +172,8 @@
       <table>
         <tr>${td("Madre", i.madreNombre, 2)}${td("C.C.", i.madreCC)}${td("Celular", i.madreCel)}</tr>
         <tr>${td("Padre", i.padreNombre, 2)}${td("C.C.", i.padreCC)}${td("Celular", i.padreCel)}</tr>
-        <tr>${td("Acudiente", i.acuNombre + " (" + (i.acuParentesco || "") + ")", 2)}${td("C.C.", (i.acuCC || "") + (m.acuExpedida ? " de " + m.acuExpedida : ""))}${td("Celular", i.acuTel)}</tr>
+        <tr>${td("Acudiente", i.acuNombre + " (" + (i.acuParentesco || "") + ")", 2)}${td("C.C.", i.acuCC)}${td("Celular", i.acuTel)}</tr>
+        <tr>${td("Responsable financiero", respOAcudiente(i).nombre, 2)}${td("C.C.", (respOAcudiente(i).cc || "") + (m.acuExpedida ? " de " + m.acuExpedida : ""))}${td("Celular", respOAcudiente(i).tel)}</tr>
         <tr>${td("Emergencia", i.emeNombre, 2)}${td("Teléfono", i.emeTel)}${td("Correo", m.acuCorreo || i.acuCorreo)}</tr>
       </table>
       <h3>DOCUMENTOS ENTREGADOS</h3>
@@ -151,16 +181,16 @@
       <h3>PAGO DE MATRÍCULA</h3>
       <table>${[["Pago", i.pagoMatricula], ["2.ª cuota", i.pagoMatricula2]].filter(x => x[1]).map(([t, p]) => `<tr>${td(t === "Pago" ? "Factura " + ((i.factura && i.factura.numero) || "") : t, p.plan === "cuotas" ? "1.ª cuota (mitad)" : p.plan === "cuota2" ? "2.ª cuota" : "Contado")}${td("Valor pagado", pesos(p.valor))}${td("Fecha", p.fecha)}${td("Estado", p.estado === "aprobado" ? "Aprobado" : p.estado === "rechazado" ? "Rechazado" : "En revisión")}</tr>`).join("")}</table>
       <p class="legal">Con la firma de este folio, el estudiante y su familia formalizan la matrícula ${C.anio} en el servicio de apoyo educativo de CORPOSEPI®, aceptan el Proyecto Educativo, el Manual de Convivencia y el Modelo Educativo CORPOSEPI®, y declaran que la información suministrada es veraz. Datos tratados conforme a la Ley 1581 de 2012.</p>
-      <div class="firmas-doc">${fs.map(x => firma((m.firmas || {})[x.k], x.rol, x.doc)).join("")}${firma(null, "CORPOSEPI® — Rectoría")}</div>
+      <div class="firmas-doc">${fs.map(x => firma((m.firmas || {})[x.k], x.rol, x.doc)).join("")}${firmaRep(cfg, m)}</div>
     </div>`;
   }
 
   // ---------- CONTRATO DE SERVICIO DE APOYO EDUCATIVO ----------
   function contrato(i, m, cfg) {
-    const k = CPS.calcFactura(i, cfg), f = (m.firmas || {});
+    const k = CPS.calcFactura(i, cfg), f = (m.firmas || {}), rf = respOAcudiente(i), fr = f[rf.k];
     return `<div class="hoja">
       ${encabezado("CONTRATO DE PRESTACIÓN DEL SERVICIO DE APOYO EDUCATIVO " + C.anio, "Anexo al folio de matrícula N.° " + esc(m.folio))}
-      <p class="legal">Entre los suscritos, a saber: <b>EL PRESTADOR DEL SERVICIO:</b> Corporación de Servicios Educativos Pensamiento e Innovación — CORPOSEPI®, persona jurídica sin ánimo de lucro, inscrita en la Cámara de Comercio de Facatativá, NIT ${NIT}, domiciliada en Madrid, Cundinamarca, representada legalmente por ${REP}, quien en adelante se denominará EL PRESTADOR; y <b>EL BENEFICIARIO / ACUDIENTE:</b> ${L(i.acuNombre)}, identificado(a) con C.C. ${L(i.acuCC)}${m.acuExpedida ? " de " + esc(m.acuExpedida) : ""}, con dirección ${L(i.direccion)} (${esc(i.barrio)}), Madrid, Cundinamarca, teléfono ${L(i.acuTel)}, correo ${L(m.acuCorreo || i.acuCorreo)}, en representación del estudiante <b>${esc(nombreEst(i))}</b>, ${esc(i.tipoDoc)} ${esc(i.numDoc)}, grado del servicio de apoyo educativo <b>${esc(i.grado)}</b> (${esc(nivelDe(i.grado))}), modalidad <b>${esc(i.modalidad || "—")}</b>; han acordado celebrar el presente contrato, sujeto a las siguientes cláusulas:</p>
+      <p class="legal">Entre los suscritos, a saber: <b>EL PRESTADOR DEL SERVICIO:</b> Corporación de Servicios Educativos Pensamiento e Innovación — CORPOSEPI®, persona jurídica sin ánimo de lucro, inscrita en la Cámara de Comercio de Facatativá, NIT ${NIT}, domiciliada en Madrid, Cundinamarca, representada legalmente por ${REP}, quien en adelante se denominará EL PRESTADOR; y <b>EL BENEFICIARIO / RESPONSABLE FINANCIERO:</b> ${L(rf.nombre)}, identificado(a) con C.C. ${L(rf.cc)}${m.acuExpedida ? " de " + esc(m.acuExpedida) : ""}, con dirección ${L(i.direccion)} (${esc(i.barrio)}), Madrid, Cundinamarca, teléfono ${L(rf.tel)}, correo ${L(rf.correo || m.acuCorreo)}, en representación del estudiante <b>${esc(nombreEst(i))}</b>, ${esc(i.tipoDoc)} ${esc(i.numDoc)}, grado del servicio de apoyo educativo <b>${esc(i.grado)}</b> (${esc(nivelDe(i.grado))}), modalidad <b>${esc(i.modalidad || "—")}</b>; han acordado celebrar el presente contrato, sujeto a las siguientes cláusulas:</p>
       <p class="legal"><b>PRIMERA — OBJETO.</b> CORPOSEPI® se compromete a prestar el servicio de apoyo educativo y acompañamiento pedagógico flexible al estudiante identificado, conforme al Modelo Educativo CORPOSEPI®, que incluye: proyectos integradores, educación experiencial itinerante, acceso a la Plataforma Aprende, seguimiento formativo cualitativo, acciones articuladoras (LEO, STEAM, Inteligencia Financiera, Inteligencia Emocional, Medio Ambiente, Alimentación Saludable, Marketing y Emprendimiento), y los demás servicios propios del modelo pedagógico de la Corporación.</p>
       <p class="legal"><b>SEGUNDA — MODALIDAD DEL SERVICIO.</b> El servicio se prestará en modalidad <b>${esc(i.modalidad || "—")}</b>. CORPOSEPI® opera como plataforma educativa itinerante, utilizando espacios comunitarios, bibliotecas, parques, cafés culturales y entornos naturales como aulas contextuales, conforme a su modelo pedagógico experiencial.</p>
       <p class="legal"><b>TERCERA — DURACIÓN.</b> El presente contrato tiene vigencia para el período académico ${C.anio}, desde febrero hasta noviembre de ${C.anio}. Se renueva automáticamente, salvo comunicación en contrario con 30 días de anticipación.</p>
@@ -172,34 +202,35 @@
       <p class="legal"><b>NOVENA — TRATAMIENTO DE DATOS PERSONALES.</b> EL BENEFICIARIO autoriza a CORPOSEPI® para recolectar, almacenar y utilizar sus datos personales y los del estudiante con la finalidad exclusiva de prestar el servicio contratado, gestionar el cobro de las obligaciones económicas y cumplir con las obligaciones legales, de conformidad con la Ley 1581 de 2012 y el Decreto 1377 de 2013.</p>
       <p class="legal"><b>DÉCIMA — MÉRITO EJECUTIVO Y LEY APLICABLE.</b> El presente contrato, junto con las facturas electrónicas emitidas, presta mérito ejecutivo conforme al artículo 422 del Código General del Proceso. Se rige por las leyes colombianas, especialmente el Código Civil, el Código de Comercio y la normativa de educación flexible vigente. Para cualquier controversia, las partes se someten a los jueces competentes del municipio de Madrid, Cundinamarca.</p>
       <p class="legal"><b>UNDÉCIMA — DECLARACIONES FINALES.</b> Las partes declaran: (a) Haber leído y comprendido íntegramente el presente contrato; (b) Suscribirlo de manera libre y espontánea; (c) Que la información suministrada es veraz; (d) Que están de acuerdo con el Modelo Pedagógico CORPOSEPI® y sus características de flexibilidad estructurada, evaluación formativa y educación experiencial itinerante.</p>
-      <p class="legal">En constancia, se firma electrónicamente en Madrid, Cundinamarca, el ${hoyLargo(f.acudiente && f.acudiente.fecha)}.</p>
-      <div class="firmas-doc">${firma({ nombre: REP }, "Representante Legal — CORPOSEPI®")}${firma(f.acudiente, "EL BENEFICIARIO / ACUDIENTE", "C.C. " + esc(i.acuCC))}</div>
+      <p class="legal">En constancia, se firma electrónicamente en Madrid, Cundinamarca, el ${hoyLargo(fr && fr.fecha)}.</p>
+      <div class="firmas-doc">${firmaRep(cfg, m)}${firma(fr, "EL BENEFICIARIO / RESPONSABLE FINANCIERO", "C.C. " + esc(rf.cc))}</div>
     </div>`;
   }
 
   // ---------- PAGARÉ EN BLANCO + CARTA DE INSTRUCCIONES ----------
-  function pagare(i, m) {
+  function pagare(i, m, cfg) {
+    const rf = respOAcudiente(i), fr = (m.firmas || {})[rf.k];
     const f = (m.firmas || {}), n = "P" + String(C.anio).slice(2) + "-" + esc(m.folio);
     return `<div class="hoja">
       ${encabezado("PAGARÉ N.° " + n, "Título valor — suscrito en blanco con carta de instrucciones")}
-      <table><tr><td><b>Ciudad y fecha</b>Madrid, Cundinamarca, ${hoyLargo(f.acudiente && f.acudiente.fecha)}</td><td><b>Suscriptor</b>${esc(i.acuNombre)}</td><td><b>C.C.</b>${esc(i.acuCC)}${m.acuExpedida ? " de " + esc(m.acuExpedida) : ""}</td><td><b>Teléfono</b>${esc(i.acuTel)}</td></tr>
+      <table><tr><td><b>Ciudad y fecha</b>Madrid, Cundinamarca, ${hoyLargo(fr && fr.fecha)}</td><td><b>Suscriptor</b>${esc(rf.nombre)}</td><td><b>C.C.</b>${esc(rf.cc)}${m.acuExpedida ? " de " + esc(m.acuExpedida) : ""}</td><td><b>Teléfono</b>${esc(rf.tel)}</td></tr>
         <tr><td colspan="4"><b>Dirección</b>${esc(i.direccion)} · ${esc(i.barrio)} · Madrid, Cundinamarca</td></tr></table>
-      <p class="legal">Yo, <b>${esc(i.acuNombre)}</b>, mayor de edad, vecino(a) de Madrid, Cundinamarca, identificado(a) con C.C. N.° <b>${esc(i.acuCC)}</b>${m.acuExpedida ? " expedida en " + esc(m.acuExpedida) : ""}, me obligo a pagar INCONDICIONALMENTE y a la orden de la CORPORACIÓN DE SERVICIOS EDUCATIVOS PENSAMIENTO E INNOVACIÓN — CORPOSEPI®, con NIT ${NIT}, la suma de: VALOR $ ______________________ ( ____________________________________________ PESOS MONEDA LEGAL COLOMBIANA ), pagaderos en la ciudad de Madrid, Cundinamarca, o donde me sea requerido, en la fecha de vencimiento ____ de ______________ de ______.</p>
+      <p class="legal">Yo, <b>${esc(rf.nombre)}</b>, mayor de edad, vecino(a) de Madrid, Cundinamarca, identificado(a) con C.C. N.° <b>${esc(rf.cc)}</b>${m.acuExpedida ? " expedida en " + esc(m.acuExpedida) : ""}, me obligo a pagar INCONDICIONALMENTE y a la orden de la CORPORACIÓN DE SERVICIOS EDUCATIVOS PENSAMIENTO E INNOVACIÓN — CORPOSEPI®, con NIT ${NIT}, la suma de: VALOR $ ______________________ ( ____________________________________________ PESOS MONEDA LEGAL COLOMBIANA ), pagaderos en la ciudad de Madrid, Cundinamarca, o donde me sea requerido, en la fecha de vencimiento ____ de ______________ de ______.</p>
       <p class="legal">El presente PAGARÉ se suscribe EN BLANCO de buena fe, con los espacios en blanco que serán diligenciados por el tenedor legítimo — CORPOSEPI® — conforme a la CARTA DE INSTRUCCIONES suscrita en la misma fecha, la cual es parte integral e inseparable del presente título valor. En caso de mora, reconozco intereses a la tasa máxima legal permitida desde la fecha de vencimiento hasta el pago total. El incumplimiento faculta al tenedor para llenar los espacios en blanco y ejercer la acción cambiaria directa sin requerimiento previo. Renuncio al beneficio de excusión y señalo como domicilio para cobro el indicado en este documento.</p>
       <p class="legal">Este pagaré presta mérito ejecutivo conforme a los artículos 619 y ss. del Código de Comercio y el artículo 422 del Código General del Proceso. Suscrito en Madrid, Cundinamarca. Garantiza las obligaciones del contrato de servicio de apoyo educativo ${C.anio}, estudiante ${esc(nombreEst(i))}, folio de matrícula N.° ${esc(m.folio)}.</p>
-      <div class="firmas-doc">${firma(f.acudiente, "FIRMA DEL SUSCRIPTOR", "C.C. " + esc(i.acuCC))}${firma(null, "CODEUDOR / AVALISTA (si aplica)")}</div>
+      <div class="firmas-doc">${firma(fr, "FIRMA DEL SUSCRIPTOR", "C.C. " + esc(rf.cc))}${firma(null, "CODEUDOR / AVALISTA (si aplica)")}</div>
     </div>
     <div class="hoja salto">
       ${encabezado("CARTA DE INSTRUCCIONES — PAGARÉ EN BLANCO N.° " + n)}
-      <p class="legal">Madrid, Cundinamarca, ${hoyLargo(f.acudiente && f.acudiente.fecha)}<br>Señores: ${RAZON}. Representante Legal: ${REP}.</p>
-      <p class="legal">Por medio de la presente carta de instrucciones, yo, <b>${esc(i.acuNombre)}</b>, C.C. <b>${esc(i.acuCC)}</b>, le autorizo expresa e irrevocablemente para diligenciar el PAGARÉ EN BLANCO N.° ${n} que he suscrito en la fecha indicada, conforme a las siguientes instrucciones:</p>
+      <p class="legal">Madrid, Cundinamarca, ${hoyLargo(fr && fr.fecha)}<br>Señores: ${RAZON}. Representante Legal: ${REP}.</p>
+      <p class="legal">Por medio de la presente carta de instrucciones, yo, <b>${esc(rf.nombre)}</b>, C.C. <b>${esc(rf.cc)}</b>, le autorizo expresa e irrevocablemente para diligenciar el PAGARÉ EN BLANCO N.° ${n} que he suscrito en la fecha indicada, conforme a las siguientes instrucciones:</p>
       <p class="legal"><b>PRIMERA — CAUSALES PARA DILIGENCIAR EL PAGARÉ.</b> Usted queda autorizado para diligenciar el pagaré cuando ocurra cualquiera de las siguientes circunstancias: a) Cuando deje de pagar una (1) o más de las cuotas acordadas en el plan de pago establecido en el Contrato de Prestación del Servicio de Apoyo Educativo suscrito en la misma fecha. b) Cuando deje de pagar dos (2) o más mensualidades corrientes del servicio. c) Cuando incurra en cualquier declaración falsa en el contrato. d) Cuando inicie un proceso de insolvencia o cesación de pagos.</p>
       <p class="legal"><b>SEGUNDA — VALOR A DILIGENCIAR.</b> El valor corresponderá a la totalidad de la deuda exigible en el momento del incumplimiento, que incluirá: a) El saldo insoluto de la deuda reconocida en el Contrato. b) Las mensualidades corrientes vencidas no pagadas. c) Los intereses de mora causados a la tasa máxima legal permitida. d) Los gastos de cobranza prejudicial y judicial en que incurra CORPOSEPI®.</p>
       <p class="legal"><b>TERCERA — FECHA DE VENCIMIENTO.</b> Podrá consignar como fecha de vencimiento la fecha en que ocurra el incumplimiento que da lugar al diligenciamiento, o la fecha inmediatamente siguiente a la del vencimiento de la última cuota incumplida. En cualquier caso, la fecha de vencimiento no podrá ser anterior a la fecha en que se registre el incumplimiento.</p>
       <p class="legal"><b>CUARTA — LUGAR DE PAGO.</b> El municipio de Madrid, Cundinamarca, o aquel que usted determine conveniente para el ejercicio de la acción de cobro.</p>
       <p class="legal"><b>QUINTA — NOTIFICACIÓN PREVIA.</b> Antes de diligenciar el pagaré, CORPOSEPI® realizará al menos una (1) gestión de cobro amigable mediante comunicación escrita o electrónica al correo o número de WhatsApp registrado, con un plazo mínimo de cinco (5) días hábiles para que el BENEFICIARIO realice el pago o proponga una solución. Si transcurrido dicho plazo no hay respuesta o pago efectivo, procederá el diligenciamiento del pagaré sin necesidad de autorización adicional.</p>
       <p class="legal"><b>SEXTA — DECLARACIONES DEL SUSCRIPTOR.</b> Declaro expresamente: (a) Que la presente carta de instrucciones se otorga de manera libre, consciente y espontánea; (b) Que he sido informado(a) del alcance jurídico del pagaré en blanco y de la presente carta; (c) Que la deuda que origina el pagaré es real, líquida y existente; (d) Que autorizo a CORPOSEPI® para realizar el reporte a centrales de riesgo en caso de persistir el incumplimiento; (e) Que esta carta forma parte integral del Contrato de Prestación del Servicio de Apoyo Educativo suscrito en la misma fecha.</p>
-      <div class="firmas-doc">${firma(f.acudiente, "EL SUSCRIPTOR", "C.C. " + esc(i.acuCC))}${firma(null, "EL CODEUDOR / AVALISTA (si aplica)")}${firma({ nombre: REP }, "Recibido y aceptado — CORPOSEPI®")}</div>
+      <div class="firmas-doc">${firma(fr, "EL SUSCRIPTOR", "C.C. " + esc(rf.cc))}${firma(null, "EL CODEUDOR / AVALISTA (si aplica)")}${firmaRep(cfg, m, "Recibido y aceptado — CORPOSEPI®")}</div>
     </div>`;
   }
 
@@ -229,5 +260,5 @@
     });
   }
 
-  window.DOCS = { factura, planDe, folio, contrato, pagare, carne, pintarQR, firmantes };
+  window.DOCS = { responsable, opcionesResponsable, respOAcudiente, factura, planDe, folio, contrato, pagare, carne, pintarQR, firmantes };
 })();

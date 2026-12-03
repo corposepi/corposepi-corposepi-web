@@ -136,6 +136,16 @@
     <div class="grid">
       <div class="c6"><label class="f">Fecha de cierre (opcional)</label><input name="fechaCierre" type="date"></div>
       <div class="c6"><label class="f">Estudiantes de continuidad: inscribirse a más tardar</label><input name="cierreContinuidad" type="date"></div>
+
+      <div class="sub">✍️ Firma digital de CORPOSEPI</div>
+      <div class="c12"><p class="nota" style="margin:0 0 6px">Suba la firma escaneada o una foto de la firma en papel blanco. Aparece sola en el <b>contrato, el pagaré, la carta de instrucciones y el folio</b> en el momento en que la familia firma.</p></div>
+      <div class="c6"><label class="f">Nombre de quien firma</label><input name="firmaNombre"></div>
+      <div class="c6"><label class="f">Cargo</label><input name="firmaCargo"></div>
+      <div class="c12" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+        <div id="firma-prev" style="width:240px;height:90px;border:1.5px dashed var(--linea);border-radius:10px;display:flex;align-items:center;justify-content:center;background:#fff;color:var(--gris);font-size:13px">Sin firma</div>
+        <label class="mini-btn" style="cursor:pointer">📎 Subir firma<input type="file" id="firma-in" accept="image/*" hidden></label>
+        <button type="button" class="mini-btn" id="firma-quitar">Quitar</button>
+      </div>
       <div class="c6"><label class="f">WhatsApp de CORPOSEPI</label><input name="whatsappSecretaria" type="tel" placeholder="3001234567"></div>
       <div class="sub">Cupos disponibles por grado del servicio de apoyo educativo</div>
       <div class="c12"><div class="grid" id="cfg-cupos"></div></div>
@@ -359,6 +369,8 @@
     const p = i.pagoMatricula, m = mats[i.codigo], k = CPS.calcFactura(i, cfg, p && p.fecha);
     let h = `<div class="mat-box"><h3>🎓 Matrícula ${C.anio}</h3>
       <div style="font-size:14px">Factura: <b>${esc((i.factura && i.factura.numero) || "aún no abierta por la familia")}</b> · Valor matrícula: <b>${pesos(k.base)}</b>${k.desc && !(p && p.plan === "cuotas") ? ` · con descuento a la fecha del pago: <b>${pesos(k.total)}</b>` : ""} · Pensión: <b>${pesos(k.pension)}</b>/mes</div>
+      <div style="font-size:14px;margin-top:6px">👤 Responsable financiero: ${DOCS.responsable(i) ? `<b>${esc(DOCS.responsable(i).nombre)}</b> · C.C. ${esc(DOCS.responsable(i).cc)} · ${esc(DOCS.responsable(i).tel)}${DOCS.responsable(i).correo ? " · " + esc(DOCS.responsable(i).correo) : ""}
+        ${!(p && p.estado === "aprobado") ? ` <button type="button" class="mini-btn" id="m-resp-borrar">Cambiar</button>` : ""}` : `<i>la familia aún no lo ha indicado</i>`}</div>
       <div class="acciones" style="margin:10px 0 0;justify-content:flex-start">
         <button type="button" class="btn btn-s" id="m-fact">🧾 Ver factura</button>
         <button type="button" class="btn btn-s" id="m-link">🔗 Copiar link de matrícula</button>
@@ -403,6 +415,10 @@
     const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
     const m = mats[i.codigo];
     on("#m-fact", () => imprimir(DOCS.factura(i, cfg)));
+    on("#m-resp-borrar", () => {
+      if (!confirm("¿Cambiar el responsable financiero? La familia lo volverá a indicar al entrar a la matrícula.")) return;
+      cambiar({ factura: Object.assign({}, i.factura, { responsable: null }) }, "Responsable financiero borrado: la familia lo indicará de nuevo");
+    });
     on("#m-link", async () => { try { await navigator.clipboard.writeText(linkMat(i)); toast("Link copiado"); } catch (e) { prompt("Link de matrícula:", linkMat(i)); } });
     on("#m-soporte", async () => CPS.verArchivo(await Store.get(RD + "/" + i.codigo + "/soportePago")));
     on("#m-aprobar", async () => {
@@ -421,7 +437,7 @@
       catch (e) { console.error(e); toast("No se pudo aprobar: " + e.message); }
     });
     $$("#det [data-doc]").forEach(b => b.onclick = async () => CPS.verArchivo(await Store.get(RD + "/" + i.codigo + "/" + b.dataset.doc)));
-    $$("#det [data-imp]").forEach(b => b.onclick = () => imprimir(b.dataset.imp === "folio" ? DOCS.folio(i, m) : b.dataset.imp === "contrato" ? DOCS.contrato(i, m, cfg) : DOCS.pagare(i, m)));
+    $$("#det [data-imp]").forEach(b => b.onclick = () => imprimir(b.dataset.imp === "folio" ? DOCS.folio(i, m, cfg) : b.dataset.imp === "contrato" ? DOCS.contrato(i, m, cfg) : DOCS.pagare(i, m, cfg)));
     on("#m-corregir", async () => {
       const mo = prompt("¿Qué debe corregir la familia? (lo verá al entrar)"); if (!mo) return;
       await Store.patch(RM + "/" + i.codigo, { estado: "correccion", motivo: mo }); mats[i.codigo] = Object.assign({}, m, { estado: "correccion", motivo: mo });
@@ -443,8 +459,10 @@
   // cada pago aprobado UNA sola vez (lo marca con enCartera). Devuelve los cambios para la inscripción.
   async function registrarEnCartera(i, extra) {
     extra = extra || {};
-    const A = C.anio, cc = String(i.acuCC || "").replace(/\D/g, "");
-    if (!cc) throw new Error("La inscripción no tiene cédula del acudiente");
+    // la cartera queda a nombre del responsable financiero (o del acudiente si no se indicó)
+    const rf = DOCS.respOAcudiente(i);
+    const A = C.anio, cc = String(rf.cc || "").replace(/\D/g, "");
+    if (!cc) throw new Error("Falta la cédula del responsable financiero");
     const k = CPS.calcFactura(i, cfg, i.pagoMatricula && i.pagoMatricula.fecha);
     const fam = await Store.get("familias_" + A + "/" + cc);
     const hijos = (fam && fam.hijos) ? [].concat(fam.hijos).filter(Boolean) : [];
@@ -461,7 +479,7 @@
     if (pos >= 0) hijos[pos] = hijo; else hijos.push(hijo);
     if (fam) await Store.patch("familias_" + A + "/" + cc, { hijos });
     else await Store.set("familias_" + A + "/" + cc, {
-      cc, padre: i.acuNombre || "", parentesco: i.acuParentesco || "", tipodoc: "CC", tel: i.acuTel || "", email: extra.email || i.acuCorreo || "",
+      cc, padre: rf.nombre || "", parentesco: rf.k === "madre" ? "Madre" : rf.k === "padre" ? "Padre" : (i.acuParentesco || ""), tipodoc: "CC", tel: rf.tel || i.acuTel || "", email: rf.correo || extra.email || i.acuCorreo || "",
       direccion: i.direccion || "", barrio: i.barrio || "", estrato: "", ocupacion: "", observaciones: "Matrícula " + A + " en línea",
       fechaReg: CPS.hoyISO(), inicio: 0, diaVence: "Día 5", hijos
     });
@@ -614,11 +632,43 @@
   });
   document.addEventListener("keydown", e => { if (e.key === "Escape") $$(".modal").forEach(m => m.hidden = true); });
 
+  // ---------- firma digital de CORPOSEPI ----------
+  let firmaImg = "";
+  function pintarFirma() {
+    const p = $("#firma-prev");
+    p.innerHTML = firmaImg ? `<img src="${firmaImg}" alt="Firma" style="max-width:100%;max-height:100%">` : "Sin firma";
+    $("#firma-quitar").hidden = !firmaImg;
+  }
+  // Recorta y limpia la firma: fondo blanco → transparente, máximo 600×220 px, PNG
+  function firmaLimpia(file) {
+    return new Promise((ok, fail) => {
+      if (!file || !/^image\//.test(file.type)) return fail(new Error("Use una imagen (JPG o PNG)."));
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const r = Math.min(1, 600 / img.width, 220 / img.height);
+        const c = document.createElement("canvas"); c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
+        const g = c.getContext("2d"); g.drawImage(img, 0, 0, c.width, c.height);
+        const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
+        for (let k = 0; k < px.length; k += 4) { const l = (px[k] + px[k + 1] + px[k + 2]) / 3; if (l > 200) px[k + 3] = 0; else if (l > 150) px[k + 3] = Math.round(255 * (200 - l) / 50); }
+        g.putImageData(d, 0, 0); URL.revokeObjectURL(url); ok(c.toDataURL("image/png"));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); fail(new Error("No se pudo leer la imagen.")); };
+      img.src = url;
+    });
+  }
+  $("#firma-in").onchange = async ev => {
+    const file = ev.target.files[0]; ev.target.value = "";
+    try { firmaImg = await firmaLimpia(file); pintarFirma(); toast("Firma cargada: pulse «Guardar» para aplicarla"); } catch (e) { toast(e.message); }
+  };
+  $("#firma-quitar").onclick = () => { firmaImg = ""; pintarFirma(); };
+
   // ---------- configuración ----------
   $("#b-cfg").onclick = () => {
     const f = $("#fcfg");
     f.abierto.checked = cfg.abierto;
     ["fechaCierre", "whatsappSecretaria", "cierreContinuidad"].forEach(k => f[k].value = cfg[k] ?? "");
+    const fr = cfg.firmaCorposepi || {};
+    f.firmaNombre.value = fr.nombre || ""; f.firmaCargo.value = fr.cargo || ""; firmaImg = fr.img || ""; pintarFirma();
     $("#cfg-cupos").innerHTML = GRADOS.map(g => `<div class="c3"><label class="f">${g}</label><input type="number" min="0" data-g="${g}" value="${cfg.cupos[g] || 0}"></div>`).join("");
     const mt = cfg.matricula;
     $("#cfg-valores").innerHTML = `<tr><th>Grado</th><th>Matrícula</th></tr>` + GRADOS.map(g => `<tr><td><b>${g}</b></td>
@@ -642,6 +692,7 @@
       abierto: f.abierto.checked,
       fechaCierre: f.fechaCierre.value,
       cierreContinuidad: f.cierreContinuidad.value,
+      firmaCorposepi: { nombre: f.firmaNombre.value.trim() || "DESIDERIO PERDOMO ÁVILA", cargo: f.firmaCargo.value.trim() || "Representante Legal", img: firmaImg || "" },
       whatsappSecretaria: f.whatsappSecretaria.value.trim(),
       cupos: {}
     });

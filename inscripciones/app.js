@@ -58,6 +58,8 @@
   const CONFIG_BASE = {
     abierto: true,
     fechaCierre: "",
+    // firma digital de CORPOSEPI (se sube en el panel); aparece en contrato, pagaré y folio cuando la familia firma
+    firmaCorposepi: { nombre: "DESIDERIO PERDOMO ÁVILA", cargo: "Representante Legal", img: "" },
     // fecha límite para que los estudiantes que continúan en CORPOSEPI se inscriban
     cierreContinuidad: (C.anio - 1) + "-12-04",
     whatsappSecretaria: "3208331239",
