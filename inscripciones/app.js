@@ -209,6 +209,26 @@
     return creditoDe(i) + [i.pagoMatricula, i.pagoMatricula2].filter(p => p && (soloAprobado ? p.estado === "aprobado" : p.estado !== "rechazado"))
       .reduce((s, p) => s + (Number(p.valor) || 0), 0);
   }
+  // Si la familia pagó MÁS que la matrícula, el excedente se abona a las pensiones en orden:
+  // febrero, marzo, … (mes 0 = febrero, como en la Cartera). Devuelve cuánto va a cada mes y cuánto falta.
+  const MESES_PENSION = ["Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre"];
+  function abonoPensiones(i, cfg) {
+    const valorMat = valorMatriculaFinal(i, cfg), pagado = pagadoMatricula(i, true);
+    const excedente = Math.max(0, pagado - valorMat);
+    const k = calcFactura(i, cfg, i.pagoMatricula && i.pagoMatricula.fecha);
+    const valorMes = ganaDescPension(i, cfg, i.pagoMatricula) ? k.pensionConDesc : k.pension;
+    const meses = []; let resto = excedente;
+    for (let m = 0; m < MESES_PENSION.length && resto > 0 && valorMes > 0; m++) {
+      const abono = Math.min(resto, valorMes);
+      meses.push({ m, nombre: MESES_PENSION[m], abono, valorMes, falta: valorMes - abono });
+      resto -= abono;
+    }
+    return { valorMat, pagado, excedente, valorMes, meses, sobrante: resto, matricula: Math.min(pagado, valorMat) };
+  }
+  // Texto corto para la familia: "Febrero pagado completo · Marzo: abono $X, falta $Y"
+  function textoAbono(a) {
+    return a.meses.map(x => x.falta > 0 ? `${x.nombre}: abono ${pesos(x.abono)}, falta ${pesos(x.falta)}` : `${x.nombre}: pagada completa`).join(" · ");
+  }
   // Número a letras (pesos colombianos) para contrato y pagaré
   function enLetras(n) {
     n = Math.round(Number(n) || 0);
@@ -522,5 +542,5 @@
 
   const MODALIDADES = ["Presencial", "Semipresencial", "Virtual personalizada"];
 
-  window.CPS = { mediosHTML, ganaDescPension, pagadoMatricula, valorMatriculaFinal, pesos, nivelDe, calcFactura, enLetras, archivoReducido, verArchivo, hoyLargo, MODALIDADES, C, GRADOS, ESTADOS, Store, esc, fecha, edad, nombreEst, estadoReal, telWa, hoja, imprimir, hoyISO, TIPOS, fotoReducida, fotoSrc };
+  window.CPS = { abonoPensiones, textoAbono, MESES_PENSION, mediosHTML, ganaDescPension, pagadoMatricula, valorMatriculaFinal, pesos, nivelDe, calcFactura, enLetras, archivoReducido, verArchivo, hoyLargo, MODALIDADES, C, GRADOS, ESTADOS, Store, esc, fecha, edad, nombreEst, estadoReal, telWa, hoja, imprimir, hoyISO, TIPOS, fotoReducida, fotoSrc };
 })();

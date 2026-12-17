@@ -221,6 +221,14 @@
       if (k.apartarHasta && fp.fecha.value > k.apartarHasta) { $("#perr").innerHTML = `El plazo para apartar el cupo (mínimo 50 %) era hasta el <b>${fecha(k.apartarHasta)}</b>. Comuníquese con CORPOSEPI.`; $("#perr").hidden = false; return; }
       if (plan === "cuotas" && k.cuota1Desde && fp.fecha.value < k.cuota1Desde) { $("#perr").innerHTML = `El 1.er pago del 50 % de la matrícula ${C.anio} se recibe desde el <b>${fecha(k.cuota1Desde)}</b>. Si quiere mantener el valor 2026, pague la matrícula completa (${pesos(k.total)}).`; $("#perr").hidden = false; return; }
       if (plan === "contado" && valor + kf.credito < kf.total && !confirm(`El valor de la matrícula completa a esa fecha es ${pesos(kf.total)}. Con ${pesos(valor)} se registrará como 1.er pago del 50 % de la matrícula ${C.anio} (${pesos(kf.base)}), sin descuento en la pensión. ¿Continuar?`)) return;
+      // pagó MÁS que la matrícula: el excedente se abona a la pensión de febrero (y siguientes)
+      {
+        const tot = valor + kf.credito >= kf.total && kf.vigente ? kf.total : kf.base, exc = valor + kf.credito - tot;
+        if (exc > 0) {
+          const sim = CPS.abonoPensiones(Object.assign({}, i, { pagoMatricula: { estado: "aprobado", plan: "contado", valor, fecha: fp.fecha.value } }), cfg);
+          if (!confirm(`Usted pagó ${pesos(exc)} más que el valor de la matrícula (${pesos(tot)}).\n\nEse excedente se abona a la pensión ${C.anio}: ${CPS.textoAbono(sim)}.\n\n¿Continuar?`)) return;
+        }
+      }
       const b = $("#b-pago"); b.disabled = true; b.textContent = "Enviando…";
       try {
         const a = await archivoReducido(fp.soporte.files[0]);

@@ -84,6 +84,11 @@
     // el saldo descuenta lo aprobado y lo que está en revisión (se muestra aparte)
     return { k, total, valor2026, cuotas, pagado, revision, saldo: Math.max(0, total - pagado - revision), gana: CPS.ganaDescPension(i, cfg, pago) };
   }
+  // Excedente pagado de más: se abona a las pensiones (febrero, marzo…)
+  function abonoFila(i, cfg, cols) {
+    const a = CPS.abonoPensiones(i, cfg); if (!a.excedente) return "";
+    return `<tr><td colspan="${cols}" style="background:#eaf7ee"><b>💰 Excedente pagado: ${pesos(a.excedente)}</b> — se abona a la pensión ${C.anio}: ${esc(CPS.textoAbono(a))}${a.sobrante ? ` · queda a favor ${pesos(a.sobrante)}` : ""}.</td></tr>`;
+  }
   function facturaPlan(i, cfg) {
     const f = i.factura || {}, pago = i.pagoMatricula, p2 = i.pagoMatricula2;
     const { k, total, valor2026, cuotas, pagado, revision, saldo, gana } = planDe(i, cfg);
@@ -115,7 +120,8 @@
         ${k.credito ? `<tr><td colspan="2">Anticipo / saldo a favor ${C.anio - 1}${k.creditoNota ? " (" + esc(k.creditoNota) + ")" : ""}</td><td class="num">${pesos(k.credito)}</td></tr>` : ""}
         <tr><td colspan="2" class="num">Pagado (aprobado por CORPOSEPI${k.credito ? ", incluye el anticipo" : ""})</td><td class="num">${pesos(pagado)}</td></tr>
         ${revision > 0 ? `<tr><td colspan="2" class="num">En revisión</td><td class="num">${pesos(revision)}</td></tr>` : ""}
-        <tr class="tot"><td colspan="2" class="num">SALDO PENDIENTE</td><td class="num">${pesos(saldo)}</td></tr></table>
+        <tr class="tot"><td colspan="2" class="num">SALDO PENDIENTE</td><td class="num">${pesos(saldo)}</td></tr>
+        ${abonoFila(i, cfg, 3)}</table>
       ${saldo > 0 && cuotas ? `<p class="legal">El saldo de ${pesos(saldo)} se paga a más tardar el <b>${fecha(k.cuota2Hasta)}</b>.</p>` : ""}
       <h3>PENSIONES ${C.anio}</h3>
       <p class="legal">Pensión mensual del servicio de apoyo educativo, modalidad <b>${esc(i.modalidad || "Presencial")}</b>, ${k.meses} meses (febrero a noviembre):
@@ -202,7 +208,7 @@
           const pl = planDe(i, cfg), sal = Math.max(0, pl.total - pl.pagado);
           return `<tr>${td("Valor de la matrícula", pesos(pl.total))}${td("Total pagado (aprobado)", pesos(pl.pagado))}${sal > 0
             ? `<td colspan="2" style="background:#fdecee"><b>Saldo pendiente</b><span style="font-weight:800;color:#a10f1f">${pesos(sal)}</span>${pl.cuotas ? ` — a más tardar el ${fecha(pl.k.cuota2Hasta)}` : ""}${pl.revision > 0 ? ` (${pesos(pl.revision)} en revisión)` : ""}</td>`
-            : `<td colspan="2"><b>Saldo</b>✔ Matrícula pagada completa</td>`}</tr>`;
+            : `<td colspan="2"><b>Saldo</b>✔ Matrícula pagada completa</td>`}</tr>${abonoFila(i, cfg, 4)}`;
         })()}</table>
       <p class="legal">Con la firma de este folio, el estudiante y su familia formalizan la matrícula ${C.anio} en el servicio de apoyo educativo de CORPOSEPI®, aceptan el Proyecto Educativo, el Manual de Convivencia y el Modelo Educativo CORPOSEPI®, y declaran que la información suministrada es veraz. Datos tratados conforme a la Ley 1581 de 2012.</p>
       <div class="firmas-doc">${fs.map(x => firma((m.firmas || {})[x.k], x.rol, x.doc)).join("")}${firmaRep(cfg, m)}</div>

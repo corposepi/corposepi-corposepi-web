@@ -437,6 +437,10 @@
     }
     // 💰 anticipo / saldo a favor y ✂️ ajuste de valores (autorizados por CORPOSEPI)
     const kk = CPS.calcFactura(i, cfg), ant = i.anticipo, ap = C.anio - 1;
+    // pagó más que la matrícula: el excedente va a las pensiones (febrero, marzo…)
+    const ab = i.pagoMatricula ? CPS.abonoPensiones(i, cfg) : null;
+    if (ab && ab.excedente) h += `<div class="aviso aviso-ok" style="margin-top:10px">💰 <b>Pagó ${pesos(ab.excedente)} de más.</b> Se abona a la pensión: ${esc(CPS.textoAbono(ab))}${ab.sobrante ? ` · queda a favor ${pesos(ab.sobrante)}` : ""}.
+      ${i.carteraAplicado ? "Ya está registrado en la cartera." : (i.pagoMatricula.enCartera ? `<br><button type="button" class="mini-btn" id="m-recuadrar">Pasar el excedente a la cartera</button>` : "Se registra en la cartera al aprobar el pago.")}</div>`;
     h += `<details style="margin-top:10px" ${ant ? "open" : ""}><summary style="cursor:pointer"><b>💰 Anticipo / saldo a favor ${ap}</b>${ant ? ` — <b style="color:var(--ok)">se descuentan ${pesos(ant.valor)}</b>` : " — si el estudiante tiene dinero a favor"}</summary>
       <form id="m-anticipo" style="margin-top:8px"><p class="ayuda" style="margin:0 0 6px">Se resta de lo que la familia debe pagar de la matrícula ${C.anio} y cuenta como pagado en la cartera.</p>
         <div class="grid"><div class="c4"><label class="f">Valor *</label><input name="valor" type="number" min="1" step="1" required value="${ant ? esc(ant.valor) : ""}"></div>
@@ -457,6 +461,11 @@
     const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
     const m = mats[i.codigo];
     on("#m-fact", () => imprimir(DOCS.factura(i, cfg)));
+    // pagos registrados antes de este cambio: se cuadra la cartera (matrícula + abono a pensiones)
+    on("#m-recuadrar", async () => {
+      try { const extra = await registrarEnCartera(i, m && m.carnet ? { carnet: m.carnet, folio: m.folio } : {}); cambiar(extra, "Excedente abonado a las pensiones ✓"); }
+      catch (e) { toast("No se pudo: " + e.message); }
+    });
     const enCartera = () => !!((i.pagoMatricula && i.pagoMatricula.enCartera) || (mats[i.codigo] && mats[i.codigo].carteraAplicada));
     // 💰 anticipo / saldo a favor
     const fan = $("#m-anticipo");
@@ -465,9 +474,7 @@
       const valor = Number(fan.valor.value) || 0; if (!valor) return toast("Escriba el valor del anticipo");
       if (!confirm(`¿Registrar un anticipo de ${pesos(valor)} para ${nombreEst(i)}?`)) return;
       try {
-        const prev = i.anticipo;
-        // si el anterior ya estaba en cartera, se descuenta antes de sumar el nuevo
-        if (prev && prev.enCartera) await moverCartera(i, -Number(prev.valor || 0));
+        // la cartera se recalcula completa (matrícula y abono a pensiones), sin duplicar
         const nuevo = Object.assign({}, i, { anticipo: { valor, nota: fan.nota.value.trim(), por: usuario, el: new Date().toISOString() } });
         const extra = enCartera() ? await registrarEnCartera(nuevo) : {};
         cambiar(Object.assign({ anticipo: nuevo.anticipo }, extra), "Anticipo registrado ✓");
@@ -475,7 +482,7 @@
     };
     on("#m-anticipo-quitar", async () => {
       if (!confirm(`¿Quitar el anticipo de ${nombreEst(i)}?`)) return;
-      try { if (i.anticipo && i.anticipo.enCartera) await moverCartera(i, -Number(i.anticipo.valor || 0)); cambiar({ anticipo: null }, "Anticipo quitado"); }
+      try { const nuevo = Object.assign({}, i, { anticipo: null }); const extra = enCartera() ? await registrarEnCartera(nuevo) : {}; cambiar(Object.assign({ anticipo: null }, extra), "Anticipo quitado"); }
       catch (e) { toast("No se pudo quitar: " + e.message); }
     });
     // ✂️ ajuste de valores
@@ -549,7 +556,8 @@
     const k = CPS.calcFactura(i, cfg, i.pagoMatricula && i.pagoMatricula.fecha);
     const fam = await Store.get("familias_" + A + "/" + cc);
     const hijos = (fam && fam.hijos) ? [].concat(fam.hijos).filter(Boolean) : [];
-    const pos = hijos.findIndex(h => h.doc === i.numDoc);
+    let pos = hijos.findIndex(h => h.inscripcion === i.codigo);   // por inscripción (sirve aunque se corrija el documento)
+    if (pos < 0) pos = hijos.findIndex(h => !h.inscripcion && h.doc === i.numDoc);
     const hijo = Object.assign({}, pos >= 0 ? hijos[pos] : {}, {
       nom: nombreEst(i).toUpperCase(), doc: i.numDoc, grado: String(i.grado).toUpperCase(), jornada: i.modalidad || "",
       matricula: CPS.valorMatriculaFinal(i, cfg), pension: k.pension, inscripcion: i.codigo
@@ -566,19 +574,38 @@
       direccion: i.direccion || "", barrio: i.barrio || "", estrato: "", ocupacion: "", observaciones: "Matrícula " + A + " en línea",
       fechaReg: CPS.hoyISO(), inicio: 0, diaVence: "Día 5", hijos
     });
-    // pagos aprobados que aún no están en la cartera
-    const patch = {}; let suma = 0;
+    // marca los pagos aprobados y el anticipo como registrados
+    const patch = {};
     ["pagoMatricula", "pagoMatricula2"].forEach(key => {
       const p = i[key];
-      if (p && p.estado === "aprobado" && !p.enCartera) { suma += Number(p.valor) || 0; patch[key] = Object.assign({}, p, { enCartera: true }); }
+      if (p && p.estado === "aprobado" && !p.enCartera) patch[key] = Object.assign({}, p, { enCartera: true });
     });
-    // el anticipo / saldo a favor del año anterior cuenta como pagado (una sola vez)
-    if (i.anticipo && Number(i.anticipo.valor) > 0 && !i.anticipo.enCartera) { suma += Number(i.anticipo.valor); patch.anticipo = Object.assign({}, i.anticipo, { enCartera: true }); }
-    if (suma) {
-      const pg = (await Store.get("pagos_" + A + "/f_" + cc)) || {};
-      await Store.patch("pagos_" + A + "/f_" + cc, { matricula_total: (Number(pg.matricula_total) || 0) + suma });
-    }
+    if (i.anticipo && Number(i.anticipo.valor) > 0 && !i.anticipo.enCartera) patch.anticipo = Object.assign({}, i.anticipo, { enCartera: true });
+    // Cuadre con la cartera: a la matrícula va hasta su valor; si pagó de más, el excedente se abona
+    // a las pensiones de febrero, marzo… (pensiones/{mes}/{hijo}). Se guarda lo aplicado para no duplicar.
+    const ab = CPS.abonoPensiones(i, cfg), hi = hijos.findIndex(h => h.inscripcion === i.codigo);
+    const prev = carteraPrev(i), nuevo = { mat: ab.matricula, pens: {} };
+    ab.meses.forEach(x => { nuevo.pens[x.m] = x.abono; });
+    const ruta = "pagos_" + A + "/f_" + cc, pg = (await Store.get(ruta)) || {}, up = {};
+    const dMat = nuevo.mat - prev.mat;
+    if (dMat) up.matricula_total = Math.max(0, (Number(pg.matricula_total) || 0) + dMat);
+    const fechaPago = (i.pagoMatricula2 && i.pagoMatricula2.estado === "aprobado" && i.pagoMatricula2.fecha) || (i.pagoMatricula && i.pagoMatricula.fecha) || CPS.hoyISO();
+    new Set([...Object.keys(prev.pens), ...Object.keys(nuevo.pens)]).forEach(m => {
+      const d = (nuevo.pens[m] || 0) - (prev.pens[m] || 0); if (!d || hi < 0) return;
+      const ya = Number(pg.pensiones && pg.pensiones[m] && pg.pensiones[m][hi]) || 0;
+      up["pensiones/" + m + "/" + hi] = Math.max(0, ya + d);
+      if (d > 0 && !(pg.fechas && pg.fechas[m])) up["fechas/" + m] = fechaPago;
+    });
+    if (Object.keys(up).length) await Store.patch(ruta, up);
+    patch.carteraAplicado = nuevo;
     return patch;
+  }
+  // Lo que esta inscripción ya tiene aplicado en la cartera (formato anterior: suma de pagos marcados)
+  function carteraPrev(i) {
+    if (i.carteraAplicado) return { mat: Number(i.carteraAplicado.mat) || 0, pens: Object.assign({}, i.carteraAplicado.pens || {}) };
+    const mat = [i.pagoMatricula, i.pagoMatricula2].filter(p => p && p.enCartera).reduce((s, p) => s + (Number(p.valor) || 0), 0)
+      + (i.anticipo && i.anticipo.enCartera ? Number(i.anticipo.valor) || 0 : 0);
+    return { mat, pens: {} };
   }
 
   // Suma o resta un valor a la matrícula pagada de la familia en la cartera 2027
@@ -607,9 +634,20 @@
       const esDeEsta = h => h && (h.inscripcion ? h.inscripcion === i.codigo : (h.doc === i.numDoc && (tienePagos || m)));
       if (fam && [].concat(fam.hijos || []).some(esDeEsta)) {
         const hijos = [].concat(fam.hijos || []).filter(h => h && !esDeEsta(h));
-        const enCart = [i.pagoMatricula, i.pagoMatricula2].filter(p => p && p.enCartera).reduce((s, p) => s + (Number(p.valor) || 0), 0) + (i.anticipo && i.anticipo.enCartera ? Number(i.anticipo.valor) || 0 : 0);
         if (!hijos.length) { await Store.set("familias_" + A + "/" + cc, null); await Store.set("pagos_" + A + "/f_" + cc, null); }
-        else { await Store.patch("familias_" + A + "/" + cc, { hijos }); await moverCartera(i, -enCart); }
+        else {
+          // se quita lo que aportó: matrícula y abonos a pensión; las columnas de pensión de los demás hijos se corren
+          const hi = [].concat(fam.hijos || []).findIndex(esDeEsta), prev = carteraPrev(i);
+          const ruta = "pagos_" + A + "/f_" + cc, pg = (await Store.get(ruta)) || {};
+          const pens = {};
+          Object.entries(pg.pensiones || {}).forEach(([m, fila]) => {
+            const cols = [].concat(Array.isArray(fila) ? fila : Object.keys(fila || {}).reduce((a, kk) => { a[kk] = fila[kk]; return a; }, []));
+            if (hi >= 0) cols.splice(hi, 1);
+            pens[m] = Array.from(cols, v => Number(v) || 0);
+          });
+          await Store.patch("familias_" + A + "/" + cc, { hijos });
+          await Store.patch(ruta, { pensiones: pens, matricula_total: Math.max(0, (Number(pg.matricula_total) || 0) - prev.mat) });
+        }
       }
       if (m && m.carnet) await Store.set("carnets_" + A + "/" + m.carnet, null);
       await Store.set(RD + "/" + i.codigo, null);
@@ -657,9 +695,9 @@
         const fam = cc ? await Store.get("familias_" + C.anio + "/" + cc) : null;
         const esDeEsta = h => h && (h.inscripcion ? h.inscripcion === i.codigo : h.doc === docViejo);
         if (fam && [].concat(fam.hijos || []).some(esDeEsta)) {
-          const hijos = [].concat(fam.hijos || []).filter(h => h && !esDeEsta(h));
-          await Store.patch("familias_" + C.anio + "/" + cc, { hijos });   // se quita y se vuelve a registrar con los datos nuevos
-          await registrarEnCartera(i, m && m.carnet ? { carnet: m.carnet, folio: m.folio } : {});
+          // se actualiza en su mismo lugar (así no se corren los pagos de pensión ya registrados)
+          const extra = await registrarEnCartera(i, m && m.carnet ? { carnet: m.carnet, folio: m.folio } : {});
+          await Store.actualizar(i.codigo, extra); Object.assign(i, extra);
         }
         if (cambios.includes("grado")) cfg = await Store.recalcularOcupados(lista);
         $("#m-edit").hidden = true; pintar(); detalle(i.codigo); toast("Datos corregidos ✓");
