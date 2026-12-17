@@ -148,10 +148,17 @@
       .sort((a, b) => String(a.hasta).localeCompare(String(b.hasta)));
   }
   // Calcula la factura de matrícula a una fecha dada (ISO yyyy-mm-dd)
+  // Ajuste por estudiante (i.ajuste = { matricula, pension, motivo, por, el }): CORPOSEPI puede autorizar
+  // otro valor de matrícula y/o de pensión para un estudiante. Anticipo o saldo a favor del año anterior
+  // (i.anticipo = { valor, nota, por, el }): es dinero ya recibido y cuenta como pagado.
+  const numOk = x => x != null && x !== "" && !isNaN(Number(x));
+  const creditoDe = i => Math.max(0, Number(i && i.anticipo && i.anticipo.valor) || 0);
   function calcFactura(i, cfg, hoy) {
     hoy = hoy || hoyISO();
     const v = cfg.matricula.valores[i.grado] || { matricula: 0, pension: 0 };
-    const base = Number(v.matricula) || 0;
+    const aj = (i && i.ajuste) || {};
+    const baseNormal = Number(v.matricula) || 0;
+    const base = numOk(aj.matricula) ? Math.max(0, Number(aj.matricula)) : baseNormal;
     // total de cada descuento: valor fijo (valor 2026) o porcentaje
     const totalCon = d => Number(d.valor) > 0 ? Math.min(base, Number(d.valor)) : base - Math.round(base * Number(d.pct) / 100);
     const pctDe = d => Number(d.valor) > 0 ? Math.round((1 - totalCon(d) / (base || 1)) * 1000) / 10 : Number(d.pct);
@@ -162,16 +169,22 @@
     const mt = cfg.matricula;
     // pensión según la modalidad del estudiante (si no tiene modalidad, la del grado)
     const modal = i.modalidad === "Virtual" ? "Virtual personalizada" : i.modalidad;   // nombre anterior
-    const pension = Number((mt.pensionesModalidad || {})[modal]) || Number(v.pension) || 0;
+    const pensionNormal = Number((mt.pensionesModalidad || {})[modal]) || Number(v.pension) || 0;
+    const pension = numOk(aj.pension) ? Math.max(0, Number(aj.pension)) : pensionNormal;
     const pPct = Number(mt.pensionDescPct) || 0, pDia = Number(mt.pensionDia) || 7;
+    const credito = creditoDe(i);
     return {
       base, desc, total: base - desc, vigente, escalas,
+      baseNormal, pensionNormal, ajustado: base !== baseNormal || pension !== pensionNormal, motivoAjuste: aj.motivo || "",
+      // anticipo / saldo a favor del año anterior (se descuenta de lo que hay que pagar)
+      credito, creditoNota: (i && i.anticipo && i.anticipo.nota) || "",
       pension, meses: Number(mt.mesesPension) || 10,
       // descuento en pensión que se gana pagando la matrícula de contado con descuento
       pensionDescPct: pPct, pensionDia: pDia, pensionConDesc: pension - Math.round(pension * pPct / 100),
       descPension: descuentosPara(i, cfg, "pension"),
       // dos cuotas sin descuento; mínimo para matricular = la mitad
-      dosCuotas: mt.dosCuotas !== false, cuota: Math.ceil(base / 2), minimo: Math.ceil(base / 2),
+      // el anticipo cuenta para el mínimo del 50 %
+      dosCuotas: mt.dosCuotas !== false, cuota: Math.ceil(base / 2), minimo: Math.max(0, Math.ceil(base / 2) - credito),
       cuota1Desde: mt.cuota1Desde, cuota1Hasta: mt.cuota1Hasta, cuota2Hasta: mt.cuota2Hasta,
       // plazo para apartar el cupo pagando mínimo el 50 %
       apartarHasta: mt.cuota1Hasta, apartarVencido: !!mt.cuota1Hasta && hoy > mt.cuota1Hasta,
@@ -183,16 +196,17 @@
   function ganaDescPension(i, cfg, pago) {
     if (!pago || pago.plan === "cuotas") return false;   // pagos antiguos sin "plan": se juzgan por el valor
     const k = calcFactura(i, cfg, pago.fecha);
-    return !!k.vigente && Number(pago.valor) >= k.total && k.pensionDescPct > 0;
+    return !!k.vigente && Number(pago.valor) + k.credito >= k.total && k.pensionDescPct > 0;
   }
   // Valor final de la matrícula: con descuento si pagó de contado a tiempo; si no, valor pleno
   function valorMatriculaFinal(i, cfg) {
     const p = i.pagoMatricula, k = calcFactura(i, cfg, p && p.fecha);
-    return p && p.plan !== "cuotas" && k.vigente && Number(p.valor) >= k.total ? k.total : k.base;
+    return p && p.plan !== "cuotas" && k.vigente && Number(p.valor) + k.credito >= k.total ? k.total : k.base;
   }
-  // Total pagado de matrícula (1ª + 2ª cuota aprobadas o en revisión según "soloAprobado")
+  // Total pagado de matrícula (1ª + 2ª cuota aprobadas o en revisión según "soloAprobado").
+  // Incluye el anticipo / saldo a favor del año anterior, que ya es dinero recibido.
   function pagadoMatricula(i, soloAprobado) {
-    return [i.pagoMatricula, i.pagoMatricula2].filter(p => p && (soloAprobado ? p.estado === "aprobado" : p.estado !== "rechazado"))
+    return creditoDe(i) + [i.pagoMatricula, i.pagoMatricula2].filter(p => p && (soloAprobado ? p.estado === "aprobado" : p.estado !== "rechazado"))
       .reduce((s, p) => s + (Number(p.valor) || 0), 0);
   }
   // Número a letras (pesos colombianos) para contrato y pagaré

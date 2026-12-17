@@ -128,6 +128,31 @@
 <!-- ============ MODAL DETALLE ============ -->
 <div class="modal" id="m-det" hidden><div class="card" id="det"></div></div>
 
+<!-- ============ MODAL CORREGIR DATOS ============ -->
+<div class="modal" id="m-edit" hidden>
+  <form class="card" id="fedit">
+    <div class="modal-cab"><h2>✏️ Corregir datos del estudiante</h2><button type="button" class="x" data-cerrar>✕</button></div>
+    <p class="ayuda">Los cambios se aplican a la inscripción, al carné (si ya existe) y a la cartera. Si cambia el documento, la familia debe entrar con el número nuevo.</p>
+    <div class="grid">
+      <div class="c4"><label class="f">Tipo de documento</label><select name="tipoDoc"><option>RC</option><option>T.I.</option><option>NUIP</option><option>C.C.</option><option>PEP / PPT</option><option>Pasaporte</option><option>Otro</option></select></div>
+      <div class="c4"><label class="f">Número de documento *</label><input name="numDoc" required inputmode="numeric"></div>
+      <div class="c4"><label class="f">Fecha de nacimiento</label><input name="fechaNacimiento" type="date"></div>
+      <div class="c3"><label class="f">1er nombre *</label><input name="nombre1" required></div>
+      <div class="c3"><label class="f">2do nombre</label><input name="nombre2"></div>
+      <div class="c3"><label class="f">1er apellido *</label><input name="apellido1" required></div>
+      <div class="c3"><label class="f">2do apellido</label><input name="apellido2"></div>
+      <div class="c4"><label class="f">Grado del servicio de apoyo educativo</label><select name="grado"></select></div>
+      <div class="c4"><label class="f">Modalidad</label><select name="modalidad"></select></div>
+      <div class="c2"><label class="f">RH</label><input name="rh"></div>
+      <div class="c2"><label class="f">EPS</label><input name="eps"></div>
+      <div class="c8"><label class="f">Dirección</label><input name="direccion"></div>
+      <div class="c4"><label class="f">Barrio</label><input name="barrio"></div>
+    </div>
+    <div id="edit-err" class="aviso aviso-r" hidden></div>
+    <div class="acciones"><button type="button" class="btn btn-s" data-cerrar>Cancelar</button><button class="btn btn-p" id="b-edit">Guardar corrección</button></div>
+  </form>
+</div>
+
 <!-- ============ MODAL CONFIG ============ -->
 <div class="modal" id="m-cfg" hidden>
   <form class="card" id="fcfg">
@@ -215,7 +240,7 @@
     if (m && m.estado === "enviada") return { k: "mat", txt: "Matrícula por revisar", cls: "st-pend" };
     if (m && m.estado === "correccion") return { k: "corr", txt: "Matrícula en corrección", cls: "st-venc" };
     if (p && p.estado === "revision") return { k: "pago", txt: "Pago por revisar", cls: "st-pend" };
-    if (p && p.estado === "aprobado") return { k: "folio", txt: "Pago aprobado · falta folio", cls: "st-lib" };
+    if (p && p.estado === "aprobado") return { k: "folio", txt: m && m.estado === "borrador" ? "Llenando el folio (avance guardado)" : "Pago aprobado · falta folio", cls: "st-lib" };
     return { k: "factura", txt: "Pendiente de pago de matrícula", cls: "st-lib" };
   }
 
@@ -395,8 +420,10 @@
         <div class="acciones" style="margin:10px 0 0;justify-content:flex-start"><button type="button" class="btn btn-s" id="m-soporte2">📎 Ver soporte</button>
           ${p2.estado === "revision" ? `<button type="button" class="btn btn-ok" id="m-aprobar2">✓ Aprobar 2.ª cuota</button><button type="button" class="btn btn-s" id="m-rechazar2" style="color:var(--rojo)">Rechazar</button>` : ""}</div></div>`;
     }
-    if (m) {
-      const fs = DOCS.firmantes(i);
+    if (m && m.estado === "borrador") {
+      h += `<div class="pago-box" style="background:#fff;border-color:var(--linea)">📝 <b>La familia está llenando el folio</b> (avance guardado el ${fecha(m.guardado, true)}). Firmas recibidas: ${Object.keys(m.firmas || {}).length}. Aún no lo ha enviado.</div>`;
+    } else if (m) {
+      const fs = DOCS.firmantes(i, m);
       h += `<div class="pago-box" style="background:#fff;border-color:var(--linea)"><b>📁 Folio de matrícula N.° ${esc(m.folio)}</b> · enviado el ${fecha(m.enviada, true)}
         ${m.estado === "confirmada" ? `<br><b style="color:var(--ok)">✅ Matrícula confirmada</b> el ${fecha(m.confirmada, true)} · Carné <b>${esc(m.carnet || "")}</b>` : ""}
         ${m.estado === "correccion" ? `<br><b style="color:var(--rojo)">Corrección solicitada:</b> ${esc(m.motivo || "")}` : ""}
@@ -408,6 +435,21 @@
           ${m.estado === "confirmada" && m.carnet ? `<a class="btn btn-ok" href="carnet.html?id=${encodeURIComponent(m.carnet)}${window.CPS_DEMO}" target="_blank" rel="noopener">🪪 Ver carné</a>` : ""}
         </div></div>`;
     }
+    // 💰 anticipo / saldo a favor y ✂️ ajuste de valores (autorizados por CORPOSEPI)
+    const kk = CPS.calcFactura(i, cfg), ant = i.anticipo, ap = C.anio - 1;
+    h += `<details style="margin-top:10px" ${ant ? "open" : ""}><summary style="cursor:pointer"><b>💰 Anticipo / saldo a favor ${ap}</b>${ant ? ` — <b style="color:var(--ok)">se descuentan ${pesos(ant.valor)}</b>` : " — si el estudiante tiene dinero a favor"}</summary>
+      <form id="m-anticipo" style="margin-top:8px"><p class="ayuda" style="margin:0 0 6px">Se resta de lo que la familia debe pagar de la matrícula ${C.anio} y cuenta como pagado en la cartera.</p>
+        <div class="grid"><div class="c4"><label class="f">Valor *</label><input name="valor" type="number" min="1" step="1" required value="${ant ? esc(ant.valor) : ""}"></div>
+          <div class="c8"><label class="f">Nota (de dónde viene)</label><input name="nota" value="${ant ? esc(ant.nota || "") : ""}" placeholder="Ej.: saldo a favor pensión noviembre ${ap}"></div></div>
+        ${ant && ant.por ? `<small style="color:var(--gris)">Registrado por ${esc(ant.por)} el ${fecha(ant.el, true)}</small>` : ""}
+        <div class="acciones" style="margin-top:8px;justify-content:flex-start"><button class="btn btn-p">Guardar anticipo</button>${ant ? `<button type="button" class="btn btn-s" id="m-anticipo-quitar">Quitar anticipo</button>` : ""}</div></form></details>
+      <details style="margin-top:8px" ${kk.ajustado ? "open" : ""}><summary style="cursor:pointer"><b>✂️ Ajustar valores para este estudiante</b>${kk.ajustado ? ` — <b style="color:#8a5a00">matrícula ${pesos(kk.base)}${kk.base !== kk.baseNormal ? " (normal " + pesos(kk.baseNormal) + ")" : ""} · pensión ${pesos(kk.pension)}${kk.pension !== kk.pensionNormal ? " (normal " + pesos(kk.pensionNormal) + ")" : ""}</b>` : ""}</summary>
+      <form id="m-ajuste" style="margin-top:8px"><p class="ayuda" style="margin:0 0 6px">Para casos autorizados (hermanos, convenios, exoneraciones). Deje vacío lo que no cambia. El valor 2026 y el descuento en pensión siguen aplicando sobre estos valores.</p>
+        <div class="grid"><div class="c4"><label class="f">Matrícula (normal ${pesos(kk.baseNormal)})</label><input name="matricula" type="number" min="0" step="1" value="${i.ajuste && i.ajuste.matricula != null ? esc(i.ajuste.matricula) : ""}"></div>
+          <div class="c4"><label class="f">Pensión mensual (normal ${pesos(kk.pensionNormal)})</label><input name="pension" type="number" min="0" step="1" value="${i.ajuste && i.ajuste.pension != null ? esc(i.ajuste.pension) : ""}"></div>
+          <div class="c12"><label class="f">Motivo y quién lo autorizó *</label><input name="motivo" required value="${esc(kk.motivoAjuste)}" placeholder="Ej.: Autorizado por rectoría — hermanos en CORPOSEPI"></div></div>
+        ${i.ajuste && i.ajuste.por ? `<small style="color:var(--gris)">Último ajuste por ${esc(i.ajuste.por)} el ${fecha(i.ajuste.el, true)}</small>` : ""}
+        <div class="acciones" style="margin-top:8px;justify-content:flex-start"><button class="btn btn-p">Guardar ajuste</button>${i.ajuste ? `<button type="button" class="btn btn-s" id="m-ajuste-quitar">Quitar ajuste (valores normales)</button>` : ""}</div></form></details>`;
     return h + `</div>`;
   }
 
@@ -415,6 +457,47 @@
     const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
     const m = mats[i.codigo];
     on("#m-fact", () => imprimir(DOCS.factura(i, cfg)));
+    const enCartera = () => !!((i.pagoMatricula && i.pagoMatricula.enCartera) || (mats[i.codigo] && mats[i.codigo].carteraAplicada));
+    // 💰 anticipo / saldo a favor
+    const fan = $("#m-anticipo");
+    if (fan) fan.onsubmit = async ev => {
+      ev.preventDefault();
+      const valor = Number(fan.valor.value) || 0; if (!valor) return toast("Escriba el valor del anticipo");
+      if (!confirm(`¿Registrar un anticipo de ${pesos(valor)} para ${nombreEst(i)}?`)) return;
+      try {
+        const prev = i.anticipo;
+        // si el anterior ya estaba en cartera, se descuenta antes de sumar el nuevo
+        if (prev && prev.enCartera) await moverCartera(i, -Number(prev.valor || 0));
+        const nuevo = Object.assign({}, i, { anticipo: { valor, nota: fan.nota.value.trim(), por: usuario, el: new Date().toISOString() } });
+        const extra = enCartera() ? await registrarEnCartera(nuevo) : {};
+        cambiar(Object.assign({ anticipo: nuevo.anticipo }, extra), "Anticipo registrado ✓");
+      } catch (e) { console.error(e); toast("No se pudo guardar: " + e.message); }
+    };
+    on("#m-anticipo-quitar", async () => {
+      if (!confirm(`¿Quitar el anticipo de ${nombreEst(i)}?`)) return;
+      try { if (i.anticipo && i.anticipo.enCartera) await moverCartera(i, -Number(i.anticipo.valor || 0)); cambiar({ anticipo: null }, "Anticipo quitado"); }
+      catch (e) { toast("No se pudo quitar: " + e.message); }
+    });
+    // ✂️ ajuste de valores
+    const faj = $("#m-ajuste");
+    if (faj) faj.onsubmit = async ev => {
+      ev.preventDefault();
+      const n = x => x.value.trim() === "" ? null : Math.max(0, Number(x.value) || 0);
+      const aj = { matricula: n(faj.matricula), pension: n(faj.pension), motivo: faj.motivo.value.trim(), por: usuario, el: new Date().toISOString() };
+      if (aj.matricula == null && aj.pension == null) return toast("Escriba el nuevo valor de matrícula o de pensión");
+      if (!confirm(`¿Guardar el ajuste para ${nombreEst(i)}?` + (aj.matricula != null ? `\nMatrícula: ${pesos(aj.matricula)}` : "") + (aj.pension != null ? `\nPensión: ${pesos(aj.pension)}` : ""))) return;
+      try {
+        const ajuste = Object.fromEntries(Object.entries(aj).filter(([, v]) => v != null));
+        const nuevo = Object.assign({}, i, { ajuste });
+        const extra = enCartera() ? await registrarEnCartera(nuevo) : {};
+        cambiar(Object.assign({ ajuste }, extra), "Ajuste guardado ✓");
+      } catch (e) { console.error(e); toast("No se pudo guardar: " + e.message); }
+    };
+    on("#m-ajuste-quitar", async () => {
+      if (!confirm(`¿Quitar el ajuste y volver a los valores normales para ${nombreEst(i)}?`)) return;
+      try { const nuevo = Object.assign({}, i, { ajuste: null }); const extra = enCartera() ? await registrarEnCartera(nuevo) : {}; cambiar(Object.assign({ ajuste: null }, extra), "Ajuste quitado"); }
+      catch (e) { toast("No se pudo quitar: " + e.message); }
+    });
     on("#m-resp-borrar", () => {
       if (!confirm("¿Cambiar el responsable financiero? La familia lo volverá a indicar al entrar a la matrícula.")) return;
       cambiar({ factura: Object.assign({}, i.factura, { responsable: null }) }, "Responsable financiero borrado: la familia lo indicará de nuevo");
@@ -489,11 +572,108 @@
       const p = i[key];
       if (p && p.estado === "aprobado" && !p.enCartera) { suma += Number(p.valor) || 0; patch[key] = Object.assign({}, p, { enCartera: true }); }
     });
+    // el anticipo / saldo a favor del año anterior cuenta como pagado (una sola vez)
+    if (i.anticipo && Number(i.anticipo.valor) > 0 && !i.anticipo.enCartera) { suma += Number(i.anticipo.valor); patch.anticipo = Object.assign({}, i.anticipo, { enCartera: true }); }
     if (suma) {
       const pg = (await Store.get("pagos_" + A + "/f_" + cc)) || {};
       await Store.patch("pagos_" + A + "/f_" + cc, { matricula_total: (Number(pg.matricula_total) || 0) + suma });
     }
     return patch;
+  }
+
+  // Suma o resta un valor a la matrícula pagada de la familia en la cartera 2027
+  async function moverCartera(i, valor) {
+    if (!valor) return;
+    const cc = String(DOCS.respOAcudiente(i).cc || "").replace(/\D/g, ""); if (!cc) return;
+    const ruta = "pagos_" + C.anio + "/f_" + cc, pg = (await Store.get(ruta)) || {};
+    await Store.patch(ruta, { matricula_total: Math.max(0, (Number(pg.matricula_total) || 0) + valor) });
+  }
+
+  // ---------- eliminar una inscripción (p. ej. formulario hecho dos veces) ----------
+  async function eliminarInscripcion(i) {
+    const m = mats[i.codigo], A = C.anio;
+    const tienePagos = !!(i.pagoMatricula || i.pagoMatricula2 || i.anticipo);
+    const otras = lista.filter(x => x.codigo !== i.codigo && x.numDoc === i.numDoc);
+    let aviso = `Se borrará DEFINITIVAMENTE la inscripción ${i.codigo} de ${nombreEst(i)} (${i.grado}).`;
+    if (otras.length) aviso += `\n\nHay ${otras.length} inscripción(es) más con el mismo documento: ${otras.map(x => x.codigo + " (" + ESTADOS[estadoReal(x)].txt + ")").join(", ")}. Conserve la que tenga el pago o la matrícula.`;
+    if (tienePagos || m) aviso += "\n\n⚠️ ESTA inscripción tiene pagos o matrícula: también se borran su matrícula, documentos, carné y su registro en la cartera " + A + ".";
+    if (!confirm(aviso + "\n\nEsta acción no se puede deshacer. ¿Continuar?")) return;
+    if ((tienePagos || m) && prompt("Para confirmar escriba: ELIMINAR") !== "ELIMINAR") { toast("No se eliminó"); return; }
+    try {
+      // cartera 2027: se quita al estudiante y lo que había sumado
+      const cc = String(DOCS.respOAcudiente(i).cc || "").replace(/\D/g, "");
+      const fam = cc ? await Store.get("familias_" + A + "/" + cc) : null;
+      // solo el registro de ESTA inscripción (un duplicado con el mismo documento no toca al de la otra)
+      const esDeEsta = h => h && (h.inscripcion ? h.inscripcion === i.codigo : (h.doc === i.numDoc && (tienePagos || m)));
+      if (fam && [].concat(fam.hijos || []).some(esDeEsta)) {
+        const hijos = [].concat(fam.hijos || []).filter(h => h && !esDeEsta(h));
+        const enCart = [i.pagoMatricula, i.pagoMatricula2].filter(p => p && p.enCartera).reduce((s, p) => s + (Number(p.valor) || 0), 0) + (i.anticipo && i.anticipo.enCartera ? Number(i.anticipo.valor) || 0 : 0);
+        if (!hijos.length) { await Store.set("familias_" + A + "/" + cc, null); await Store.set("pagos_" + A + "/f_" + cc, null); }
+        else { await Store.patch("familias_" + A + "/" + cc, { hijos }); await moverCartera(i, -enCart); }
+      }
+      if (m && m.carnet) await Store.set("carnets_" + A + "/" + m.carnet, null);
+      await Store.set(RD + "/" + i.codigo, null);
+      await Store.set(RM + "/" + i.codigo, null);
+      await Store.set("inscripciones/" + A + "/" + i.codigo, null);
+      lista = lista.filter(x => x.codigo !== i.codigo); delete mats[i.codigo];
+      cfg = await Store.recalcularOcupados(lista);
+      $("#m-det").hidden = true; pintar(); toast("Inscripción eliminada");
+    } catch (e) { console.error(e); toast("No se pudo eliminar: " + e.message); }
+  }
+
+  // ---------- corregir datos del estudiante (solo CORPOSEPI) ----------
+  const CAMPOS_EDIT = ["tipoDoc", "numDoc", "nombre1", "nombre2", "apellido1", "apellido2", "fechaNacimiento", "grado", "modalidad", "rh", "eps", "direccion", "barrio"];
+  const NOMBRES_CAMPO = { tipoDoc: "tipo de documento", numDoc: "documento", nombre1: "1er nombre", nombre2: "2do nombre", apellido1: "1er apellido", apellido2: "2do apellido",
+    fechaNacimiento: "fecha de nacimiento", grado: "grado", modalidad: "modalidad", rh: "RH", eps: "EPS", direccion: "dirección", barrio: "barrio" };
+  function abrirCorreccion(i) {
+    const f = $("#fedit");
+    f.grado.innerHTML = GRADOS.map(g => `<option>${g}</option>`).join("");
+    f.modalidad.innerHTML = CPS.MODALIDADES.map(g => `<option>${g}</option>`).join("");
+    if (i.tipoDoc && ![...f.tipoDoc.options].some(o => o.value === i.tipoDoc)) f.tipoDoc.insertAdjacentHTML("beforeend", `<option>${esc(i.tipoDoc)}</option>`);
+    CAMPOS_EDIT.forEach(k => { f[k].value = i[k] || ""; });
+    $("#edit-err").hidden = true; $("#m-edit").hidden = false;
+    f.onsubmit = async ev => {
+      ev.preventDefault();
+      const nuevo = {}; CAMPOS_EDIT.forEach(k => { nuevo[k] = f[k].value.trim(); });
+      nuevo.numDoc = nuevo.numDoc.replace(/\s|\./g, "");
+      const cambios = CAMPOS_EDIT.filter(k => (nuevo[k] || "") !== (i[k] || ""));
+      if (!cambios.length) { $("#m-edit").hidden = true; return; }
+      if (!nuevo.numDoc) { $("#edit-err").textContent = "Escriba el número de documento."; $("#edit-err").hidden = false; return; }
+      if ((cambios.includes("grado") || cambios.includes("modalidad")) && i.pagoMatricula && i.pagoMatricula.estado === "aprobado" &&
+        !confirm("Cambiar el grado o la modalidad puede cambiar la pensión de la cartera. ¿Continuar?")) return;
+      const b = $("#b-edit"); b.disabled = true; b.textContent = "Guardando…";
+      try {
+        const usuario = Store.usuario();
+        const docViejo = i.numDoc;
+        const patch = Object.assign({}, nuevo, { edad: CPS.edad(nuevo.fechaNacimiento), nota: "Datos corregidos por " + usuario + ": " + cambios.map(k => NOMBRES_CAMPO[k]).join(", ") });
+        await Store.actualizar(i.codigo, patch); Object.assign(i, patch);
+        const m = mats[i.codigo];
+        // carné ya generado
+        if (m && m.carnet) await Store.patch("carnets_" + C.anio + "/" + m.carnet, {
+          tipodoc: i.tipoDoc || "", numdoc: i.numDoc, grado: String(i.grado).toUpperCase(), nivel: CPS.nivelDe(i.grado), jornada: i.modalidad || "", rh: i.rh || "", eps: i.eps || "",
+          nombres: [i.nombre1, i.nombre2].filter(Boolean).join(" ").toUpperCase(), apellidos: [i.apellido1, i.apellido2].filter(Boolean).join(" ").toUpperCase() });
+        // cartera (si ya está registrado): se actualiza el estudiante
+        const cc = String(DOCS.respOAcudiente(i).cc || "").replace(/\D/g, "");
+        const fam = cc ? await Store.get("familias_" + C.anio + "/" + cc) : null;
+        const esDeEsta = h => h && (h.inscripcion ? h.inscripcion === i.codigo : h.doc === docViejo);
+        if (fam && [].concat(fam.hijos || []).some(esDeEsta)) {
+          const hijos = [].concat(fam.hijos || []).filter(h => h && !esDeEsta(h));
+          await Store.patch("familias_" + C.anio + "/" + cc, { hijos });   // se quita y se vuelve a registrar con los datos nuevos
+          await registrarEnCartera(i, m && m.carnet ? { carnet: m.carnet, folio: m.folio } : {});
+        }
+        if (cambios.includes("grado")) cfg = await Store.recalcularOcupados(lista);
+        $("#m-edit").hidden = true; pintar(); detalle(i.codigo); toast("Datos corregidos ✓");
+        if (cambios.includes("numDoc")) avisoNuevoEnlace(i);
+      } catch (e) { console.error(e); $("#edit-err").textContent = "No se pudo guardar: " + e.message; $("#edit-err").hidden = false; }
+      finally { b.disabled = false; b.textContent = "Guardar corrección"; }
+    };
+  }
+  // Tras corregir el documento: la familia debe entrar con el número nuevo
+  function avisoNuevoEnlace(i) {
+    const tel = telWa(i.acuTel);
+    const txt = `Hola ${i.acuNombre}. Corregimos el número de documento de ${nombreEst(i)} en la inscripción ${C.anio} de CORPOSEPI. Ahora el documento registrado es ${i.tipoDoc || ""} ${i.numDoc}.\n\nPara consultar la inscripción, la factura y la matrícula use este enlace:\n${linkMat(i)}\n\n(Código de inscripción: ${i.codigo})`;
+    $("#det").insertAdjacentHTML("afterbegin", `<div class="aviso aviso-a">📲 El documento cambió: la familia debe entrar con el número nuevo.
+      ${tel ? `<a class="btn btn-ok" style="margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(txt)}">Enviar enlace nuevo por WhatsApp</a>` : " (no hay celular del acudiente registrado)"}</div>`);
   }
 
   // Al confirmar: carné 2027 (nodo carnets_2027) + datos de carné y folio en la cartera 2027.
@@ -565,7 +745,10 @@
         ${i.estado === "guardado" && !i.pagoMatricula && !mats[i.codigo] ? `<button class="btn btn-s" id="d-revertir">Revertir confirmación</button>` : ""}
         ${i.estado === "liberado" || i.estado === "anulado" ? `<button class="btn btn-s" id="d-reactivar">Reactivar inscripción</button>` : ""}
         ${i.estado !== "anulado" && i.estado !== "guardado" ? `<button class="btn btn-s" id="d-anular" style="color:var(--rojo)">Anular</button>` : ""}
+        <button class="btn btn-s" id="d-editar">✏️ Corregir datos</button>
+        <button class="btn btn-s" id="d-eliminar" style="color:var(--rojo)">🗑 Eliminar (duplicada)</button>
       </div>
+      ${lista.some(x => x.codigo !== i.codigo && x.numDoc === i.numDoc) ? `<div class="aviso aviso-a">⚠️ Hay otra inscripción con el mismo documento: ${lista.filter(x => x.codigo !== i.codigo && x.numDoc === i.numDoc).map(x => `<b class="mono">${esc(x.codigo)}</b>`).join(", ")}. Si es duplicada, elimine la que no tenga pagos.</div>` : ""}
       <div class="det">
         <h4>Estudiante</h4>
         ${d("Documento", i.tipoDoc + " " + i.numDoc)}${d("Expedido en", i.expedidoEn)}
@@ -624,6 +807,8 @@
     on("#d-anular", () => { const m = prompt("Motivo de la anulación (ej.: duplicada, desistió):"); if (m) cambiar({ estado: "anulado", nota: "Anulada: " + m }, "Inscripción anulada"); });
     on("#d-revertir", () => { if (confirm("¿Revertir la confirmación? La inscripción vuelve a 'Pendiente de confirmar'.")) cambiar({ estado: "pendiente", confirmacion: null, nota: "Confirmación revertida" }, "Confirmación revertida"); });
     on("#d-reactivar", () => cambiar({ estado: "pendiente", nota: "Reactivada" }, "Inscripción reactivada"));
+    on("#d-editar", () => abrirCorreccion(i));
+    on("#d-eliminar", () => eliminarInscripcion(i));
   }
 
   // ---------- modales ----------

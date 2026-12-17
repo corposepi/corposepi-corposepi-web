@@ -43,8 +43,23 @@
     return `<div class="firma-doc">${img}<div class="linea"><b>${esc(fr.nombre || REP)}</b><br>${esc(rol || ((fr.cargo || "Representante Legal") + " — CORPOSEPI®"))}</div></div>`;
   }
 
-  // Quién es el acudiente frente a madre/padre
-  function firmantes(i, sinResp) {
+  // Quiénes firman. Siempre: estudiante, acudiente y responsable financiero.
+  // Madre/padre (si no son el acudiente ni el responsable) son opcionales: si la familia ya indicó
+  // quiénes firman (m.acepta.firman), solo quedan los marcados.
+  // Segundo parámetro: true = sin marcar el responsable (para elegirlo); o el folio m (para filtrar).
+  function firmantes(i, opt) {
+    const sinResp = opt === true, m = opt && opt !== true ? opt : null;
+    const todos = firmantesTodos(i, sinResp);
+    const firman = m && m.acepta && Array.isArray(m.acepta.firman) ? m.acepta.firman : null;
+    return firman ? todos.filter(f => f.req || firman.includes(f.k)) : todos;
+  }
+  // Datos de contacto de cada firmante (para enviarle el enlace de firma a distancia)
+  function telDe(i, k) {
+    const rf = responsable(i);
+    if (rf && rf.k === k && rf.tel) return rf.tel;
+    return datosDe(i, k).tel || "";
+  }
+  function firmantesTodos(i, sinResp) {
     const r = [{ k: "estudiante", rol: "Estudiante", nombre: nombreEst(i), doc: (i.tipoDoc || "") + " " + (i.numDoc || ""), req: true },
                { k: "acudiente", rol: "Acudiente (" + (i.acuParentesco || "") + ")", nombre: i.acuNombre, doc: "C.C. " + (i.acuCC || ""), req: true }];
     const n = s => String(s || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
@@ -91,13 +106,14 @@
         <tr><td colspan="2"><b>Dirección</b>${esc(i.direccion)} · ${esc(i.barrio)}</td><td colspan="2"><b>Estudiante</b>${esc(nombreEst(i))} · ${esc(i.tipoDoc)} ${esc(i.numDoc)}</td></tr></table>
       <h3>DETALLE</h3>
       <table class="fx-items"><tr class="th"><td>Descripción</td><td>Cant.</td><td class="num">Valor unitario</td><td class="num">Total</td></tr>
-        <tr><td>Matrícula ${C.anio} — Servicio de apoyo educativo<br><small>Grado ${esc(i.grado)} · ${esc(nivelDe(i.grado))} · Modalidad ${esc(i.modalidad || "—")} · ${esc(TIPOS[i.tipoEstudiante] || "")}</small></td><td>1</td><td class="num">${pesos(k.base)}</td><td class="num">${pesos(k.base)}</td></tr>
+        <tr><td>Matrícula ${C.anio} — Servicio de apoyo educativo<br><small>Grado ${esc(i.grado)} · ${esc(nivelDe(i.grado))} · Modalidad ${esc(i.modalidad || "—")} · ${esc(TIPOS[i.tipoEstudiante] || "")}${k.base !== k.baseNormal ? `<br>Valor con ajuste autorizado por CORPOSEPI (valor normal ${pesos(k.baseNormal)})` : ""}</small></td><td>1</td><td class="num">${pesos(k.base)}</td><td class="num">${pesos(k.base)}</td></tr>
         ${valor2026 ? `<tr><td colspan="3" class="num">Mantiene el valor 2026 (matrícula pagada completa a tiempo)</td><td class="num">- ${pesos(k.base - total)}</td></tr>` : ""}
         <tr><td colspan="3" class="num">IVA (servicio educativo excluido, Art. 476 E.T.)</td><td class="num">$ 0</td></tr>
         <tr class="tot"><td colspan="3" class="num">VALOR DE LA MATRÍCULA</td><td class="num">${pesos(total)}</td></tr></table>
       <h3>${cuotas ? "PLAN DE PAGOS" : "PAGO"}</h3>
       <table class="fx-items">${plan}
-        <tr><td colspan="2" class="num">Pagado (aprobado por CORPOSEPI)</td><td class="num">${pesos(pagado)}</td></tr>
+        ${k.credito ? `<tr><td colspan="2">Anticipo / saldo a favor ${C.anio - 1}${k.creditoNota ? " (" + esc(k.creditoNota) + ")" : ""}</td><td class="num">${pesos(k.credito)}</td></tr>` : ""}
+        <tr><td colspan="2" class="num">Pagado (aprobado por CORPOSEPI${k.credito ? ", incluye el anticipo" : ""})</td><td class="num">${pesos(pagado)}</td></tr>
         ${revision > 0 ? `<tr><td colspan="2" class="num">En revisión</td><td class="num">${pesos(revision)}</td></tr>` : ""}
         <tr class="tot"><td colspan="2" class="num">SALDO PENDIENTE</td><td class="num">${pesos(saldo)}</td></tr></table>
       ${saldo > 0 && cuotas ? `<p class="legal">El saldo de ${pesos(saldo)} se paga a más tardar el <b>${fecha(k.cuota2Hasta)}</b>.</p>` : ""}
@@ -128,11 +144,11 @@
         <tr><td colspan="2"><b>Dirección</b>${esc(i.direccion)} · ${esc(i.barrio)}</td><td colspan="2"><b>Estudiante</b>${esc(nombreEst(i))} · ${esc(i.tipoDoc)} ${esc(i.numDoc)}</td></tr></table>
       <h3>DETALLE</h3>
       <table class="fx-items"><tr class="th"><td>Descripción</td><td>Cant.</td><td class="num">Valor unitario</td><td class="num">Total</td></tr>
-        <tr><td>Matrícula ${C.anio} — Servicio de apoyo educativo<br><small>Grado ${esc(i.grado)} · ${esc(nivelDe(i.grado))} · Modalidad ${esc(i.modalidad || "—")} · ${esc(TIPOS[i.tipoEstudiante] || "")}</small></td><td>1</td><td class="num">${pesos(k.base)}</td><td class="num">${pesos(k.base)}</td></tr>
+        <tr><td>Matrícula ${C.anio} — Servicio de apoyo educativo<br><small>Grado ${esc(i.grado)} · ${esc(nivelDe(i.grado))} · Modalidad ${esc(i.modalidad || "—")} · ${esc(TIPOS[i.tipoEstudiante] || "")}${k.base !== k.baseNormal ? `<br>Valor con ajuste autorizado por CORPOSEPI (valor normal ${pesos(k.baseNormal)})` : ""}</small></td><td>1</td><td class="num">${pesos(k.base)}</td><td class="num">${pesos(k.base)}</td></tr>
         <tr><td colspan="3" class="num">Subtotal</td><td class="num">${pesos(k.base)}</td></tr>
         <tr><td colspan="3" class="num">${k.vigente ? `Mantiene el valor 2026 pagando la matrícula completa hasta el ${fecha(k.vigente.hasta)}` : "Descuento"}</td><td class="num">- ${pesos(k.desc)}</td></tr>
         <tr><td colspan="3" class="num">IVA (servicio educativo excluido, Art. 476 E.T.)</td><td class="num">$ 0</td></tr>
-        <tr class="tot"><td colspan="3" class="num">TOTAL A PAGAR HOY</td><td class="num">${pesos(k.total)}</td></tr></table>
+        <tr class="tot"><td colspan="3" class="num">${k.credito ? "VALOR DE LA MATRÍCULA HOY" : "TOTAL A PAGAR HOY"}</td><td class="num">${pesos(k.total)}</td></tr>${k.credito ? `<tr><td colspan="3" class="num">Menos: anticipo / saldo a favor ${C.anio - 1}${k.creditoNota ? " (" + esc(k.creditoNota) + ")" : ""}</td><td class="num">- ${pesos(Math.min(k.credito, k.total))}</td></tr><tr class="tot"><td colspan="3" class="num">TOTAL A PAGAR HOY</td><td class="num">${pesos(Math.max(0, k.total - k.credito))}</td></tr>` : ""}</table>
       ${k.apartarHasta ? `<div class="aviso-imp">⚠️ <b>IMPORTANTE:</b> todos deben pagar <b>mínimo el 50 % de la matrícula hasta el ${fecha(k.apartarHasta)}</b> para apartar el cupo con la entidad aliada. Sin ese pago, el cupo no queda asegurado.</div>` : ""}
       ${k.escalas.length ? `<h3>OPCIÓN 1 — MANTENER EL VALOR 2026</h3>
       <table class="fx-items">${k.escalas.map(e => `<tr><td>Matrícula completa pagada hasta el <b>${fecha(e.hasta)}</b></td><td class="num">${pesos(e.total)}</td><td>${e.vigente ? "Vigente" : "Vencida"}</td></tr>`).join("")}</table>
@@ -154,7 +170,7 @@
   // ---------- FOLIO DE MATRÍCULA ----------
   function folio(i, m, cfg) {
     const td = (t, v, cs) => `<td${cs ? ` colspan="${cs}"` : ""}><b>${t}</b>${esc(v) || "&nbsp;"}</td>`;
-    const fs = firmantes(i);
+    const fs = firmantes(i, m);
     return `<div class="hoja">
       <div class="enc"><img src="logo.png" alt="">
         <div><h1>FOLIO DE MATRÍCULA N.° ${esc(m.folio)}</h1><p>${RAZON} · NIT ${NIT}<br>Servicio de apoyo educativo · Año ${C.anio}</p></div>
@@ -211,7 +227,9 @@
       <p class="legal"><b>DÉCIMA — MÉRITO EJECUTIVO Y LEY APLICABLE.</b> El presente contrato, junto con las facturas electrónicas emitidas, presta mérito ejecutivo conforme al artículo 422 del Código General del Proceso. Se rige por las leyes colombianas, especialmente el Código Civil, el Código de Comercio y la normativa de educación flexible vigente. Para cualquier controversia, las partes se someten a los jueces competentes del municipio de Madrid, Cundinamarca.</p>
       <p class="legal"><b>UNDÉCIMA — DECLARACIONES FINALES.</b> Las partes declaran: (a) Haber leído y comprendido íntegramente el presente contrato; (b) Suscribirlo de manera libre y espontánea; (c) Que la información suministrada es veraz; (d) Que están de acuerdo con el Modelo Pedagógico CORPOSEPI® y sus características de flexibilidad estructurada, evaluación formativa y educación experiencial itinerante.</p>
       <p class="legal">En constancia, se firma electrónicamente en Madrid, Cundinamarca, el ${hoyLargo(fr && fr.fecha)}.</p>
-      <div class="firmas-doc">${firmaRep(cfg, m)}${firma(fr, "EL BENEFICIARIO / RESPONSABLE FINANCIERO", "C.C. " + esc(rf.cc))}</div>
+      <div class="firmas-doc">${firmaRep(cfg, m)}${firma(fr || { nombre: rf.nombre }, "EL BENEFICIARIO / RESPONSABLE FINANCIERO", "C.C. " + esc(rf.cc))}${
+        // también firman, con su rol, el acudiente y los padres que firman la matrícula
+        firmantes(i, m).filter(x => x.k !== "estudiante" && x.k !== rf.k).map(x => firma(f[x.k] || { nombre: x.nombre }, x.rol.replace(" · Responsable financiero", ""), esc(x.doc))).join("")}</div>
     </div>`;
   }
 
@@ -268,5 +286,5 @@
     });
   }
 
-  window.DOCS = { responsable, opcionesResponsable, respOAcudiente, factura, planDe, folio, contrato, pagare, carne, pintarQR, firmantes };
+  window.DOCS = { telDe, responsable, opcionesResponsable, respOAcudiente, factura, planDe, folio, contrato, pagare, carne, pintarQR, firmantes };
 })();

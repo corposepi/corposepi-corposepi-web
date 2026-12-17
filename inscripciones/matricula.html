@@ -77,7 +77,7 @@
       const d = FA.doc.value.replace(/\s|\./g, "");
       if (!x || x.numDoc !== d) { $("#aerr").textContent = "No encontramos una inscripción con ese código y documento."; $("#aerr").hidden = false; return; }
       i = x; codigo = x.codigo; docNum = d;
-      try { localStorage.setItem("cps" + C.anio + "_ultimo", JSON.stringify({ codigo, doc: d })); } catch (e) {}
+      if (!q.get("firma")) try { localStorage.setItem("cps" + C.anio + "_ultimo", JSON.stringify({ codigo, doc: d })); } catch (e) {}
       FA.hidden = true; V.hidden = false;
       await pintar();
     } catch (e) { console.error(e); $("#aerr").textContent = "No fue posible consultar. Intente de nuevo."; $("#aerr").hidden = false; }
@@ -88,12 +88,32 @@
     const t = ["1. Cupo confirmado", "2. Factura y pago", "3. Pago aprobado", "4. Folio, documentos y firmas", "5. Matrícula y carné"];
     return `<ul class="etapas">${t.map((x, k) => `<li class="${k < n ? "hecho" : k === n ? "on" : ""}">${x}</li>`).join("")}</ul>`;
   }
-  function cab() {
+  // Encabezado con la foto; con el cupo confirmado la familia puede cambiar la foto (no en la firma a distancia)
+  const GUIA_FOTO = "📷 <b>Solo foto tipo documento:</b> de frente, rostro descubierto, fondo claro y buena luz. Esta foto sale en el carné digital del estudiante.";
+  function cab(remota) {
+    const puedeFoto = i.estado === "guardado" && !remota && !q.get("firma");
     return `<div class="card"><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
-      ${CPS.fotoSrc(i) ? `<img class="foto-mini" src="${esc(CPS.fotoSrc(i))}" alt="">` : ""}
-      <div><h2 style="margin:0">${esc(nombreEst(i))}</h2><div class="ayuda" style="margin:2px 0 0">${esc(i.grado)} · ${esc(i.modalidad || "")} · Inscripción <b>${esc(codigo)}</b></div></div>
-      <button class="btn btn-s" style="margin-left:auto" onclick="location.href=location.pathname+(window.CPS_DEMO?'?demo':'')">Salir</button></div></div>`;
+      ${CPS.fotoSrc(i) ? `<img class="foto-mini" src="${esc(CPS.fotoSrc(i))}" alt="">` : `<div class="foto-mini" style="display:flex;align-items:center;justify-content:center;color:var(--gris);font-size:12px;text-align:center">Sin foto</div>`}
+      <div><h2 style="margin:0">${esc(nombreEst(i))}</h2><div class="ayuda" style="margin:2px 0 0">${esc(i.grado)} · ${esc(i.modalidad || "")} · Inscripción <b>${esc(codigo)}</b></div>
+        ${puedeFoto ? `<label class="mini-btn" style="cursor:pointer;display:inline-block;margin-top:6px">📷 ${CPS.fotoSrc(i) ? "Cambiar foto" : "Subir foto"}<input type="file" id="cab-foto" accept="image/*" hidden></label>` : ""}</div>
+      <button class="btn btn-s" style="margin-left:auto" onclick="location.href=location.pathname+(window.CPS_DEMO?'?demo':'')">Salir</button></div>
+      ${puedeFoto ? `<div class="nota" style="margin-top:10px">${GUIA_FOTO}</div>` : ""}</div>`;
   }
+  // cambiar la foto (también se actualiza el carné si ya existe)
+  document.addEventListener("change", async ev => {
+    if (!ev.target || ev.target.id !== "cab-foto") return;
+    const inp = ev.target, f = inp.files[0]; inp.value = ""; if (!f) return;
+    if (!confirm("Recuerde: solo foto tipo documento (de frente, rostro descubierto, fondo claro). ¿Usar esta foto?")) return;
+    const lbl = inp.closest("label"); lbl.firstChild.textContent = "⏳ Guardando… ";
+    try {
+      const foto = await CPS.fotoReducida(f);
+      await Store.actualizar(codigo, { foto, nota: "Foto cambiada por la familia" });
+      const m = await Store.get(RM + "/" + codigo);
+      if (m && m.carnet) await Store.patch("carnets_" + C.anio + "/" + m.carnet, { photo: foto, modificado: new Date().toISOString() });
+      await recargar();
+      alert("✅ Foto actualizada. Ya aparece en los documentos de matrícula" + (m && m.carnet ? " y en el carné." : "."));
+    } catch (e) { console.error(e); alert("No se pudo guardar la foto. Use una imagen JPG o PNG."); lbl.firstChild.textContent = "📷 Cambiar foto"; }
+  });
 
   async function pintar() {
     if (i.estado !== "guardado") {
@@ -108,6 +128,8 @@
     }
     const m = await Store.get(RM + "/" + codigo);
     const pago = i.pagoMatricula;
+    // Enlace de firma a distancia (?firma=madre / padre / acudiente)
+    if (q.get("firma")) return pintarFirmaRemota(q.get("firma"), m);
     if (m && m.estado === "confirmada") return pintarFinal(m);
     if (m && m.estado === "enviada") return pintarEnviada(m);
     // Primero se define el responsable financiero: a su nombre va la factura
@@ -165,11 +187,12 @@
         <p class="ayuda">Cuando haya pagado, suba la foto o PDF del comprobante. CORPOSEPI lo revisará y le habilitará el folio de matrícula.</p>
         <label class="f">¿Cómo pagó? <span class="req">*</span></label>
         <div class="chips" style="margin-bottom:12px">
-          <label><input type="radio" name="plan" value="contado" checked> ${k.vigente ? `Matrícula completa con valor 2026 (${pesos(k.total)})` : `Matrícula ${C.anio} completa (${pesos(k.total)})`}</label>
-          ${k.dosCuotas ? `<label><input type="radio" name="plan" value="cuotas"> 1.er pago del 50 % de la matrícula ${C.anio} (${pesos(k.cuota)})</label>` : ""}
+          <label><input type="radio" name="plan" value="contado" checked> ${k.vigente ? `Matrícula completa con valor 2026 (${pesos(Math.max(0, k.total - k.credito))})` : `Matrícula ${C.anio} completa (${pesos(Math.max(0, k.total - k.credito))})`}</label>
+          ${k.dosCuotas ? `<label><input type="radio" name="plan" value="cuotas"> 1.er pago del 50 % de la matrícula ${C.anio} (${pesos(k.minimo)})</label>` : ""}
+          ${k.credito ? `<div class="nota" style="width:100%">💰 Ya tiene un anticipo / saldo a favor de ${pesos(k.credito)}: los valores ya lo descuentan.</div>` : ""}
         </div>
         <div class="grid">
-          <div class="c4"><label class="f">Valor pagado <span class="req">*</span></label><input name="valor" type="number" min="1" required value="${k.total}"></div>
+          <div class="c4"><label class="f">Valor pagado <span class="req">*</span></label><input name="valor" type="number" min="1" required value="${Math.max(0, k.total - k.credito)}"></div>
           <div class="c4"><label class="f">Fecha del pago <span class="req">*</span></label><input name="fecha" type="date" required value="${CPS.hoyISO()}" max="${CPS.hoyISO()}"></div>
           <div class="c4"><label class="f">Medio <span class="req">*</span></label><select name="medio" required><option>Transferencia a la cuenta Banco Caja Social</option><option>Corresponsal Banco Caja Social</option><option>Mi Pago Amigo (en línea)</option><option>Llave Bold</option></select></div>
           <div class="c6"><label class="f">Referencia / N.° de comprobante</label><input name="ref"></div>
@@ -189,7 +212,7 @@
       ${caja}</div>`;
     $("#b-impf").onclick = () => imprimir(DOCS.factura(i, cfg));
     const fp = $("#fpago");
-    if (fp) $$('#fpago input[name="plan"]').forEach(r => r.onchange = () => { fp.valor.value = fp.plan.value === "cuotas" ? k.cuota : k.total; });
+    if (fp) $$('#fpago input[name="plan"]').forEach(r => r.onchange = () => { fp.valor.value = fp.plan.value === "cuotas" ? k.minimo : Math.max(0, k.total - k.credito); });
     if (fp) fp.onsubmit = async ev => {
       ev.preventDefault();
       const valor = Number(fp.valor.value), plan = fp.plan.value;
@@ -197,12 +220,12 @@
       const kf = calcFactura(i, cfg, fp.fecha.value);
       if (k.apartarHasta && fp.fecha.value > k.apartarHasta) { $("#perr").innerHTML = `El plazo para apartar el cupo (mínimo 50 %) era hasta el <b>${fecha(k.apartarHasta)}</b>. Comuníquese con CORPOSEPI.`; $("#perr").hidden = false; return; }
       if (plan === "cuotas" && k.cuota1Desde && fp.fecha.value < k.cuota1Desde) { $("#perr").innerHTML = `El 1.er pago del 50 % de la matrícula ${C.anio} se recibe desde el <b>${fecha(k.cuota1Desde)}</b>. Si quiere mantener el valor 2026, pague la matrícula completa (${pesos(k.total)}).`; $("#perr").hidden = false; return; }
-      if (plan === "contado" && valor < kf.total && !confirm(`El valor de la matrícula completa a esa fecha es ${pesos(kf.total)}. Con ${pesos(valor)} se registrará como 1.er pago del 50 % de la matrícula ${C.anio} (${pesos(kf.base)}), sin descuento en la pensión. ¿Continuar?`)) return;
+      if (plan === "contado" && valor + kf.credito < kf.total && !confirm(`El valor de la matrícula completa a esa fecha es ${pesos(kf.total)}. Con ${pesos(valor)} se registrará como 1.er pago del 50 % de la matrícula ${C.anio} (${pesos(kf.base)}), sin descuento en la pensión. ¿Continuar?`)) return;
       const b = $("#b-pago"); b.disabled = true; b.textContent = "Enviando…";
       try {
         const a = await archivoReducido(fp.soporte.files[0]);
         await Store.set(RD + "/" + codigo + "/soportePago", Object.assign(a, { subido: new Date().toISOString() }));
-        await Store.actualizar(codigo, { pagoMatricula: { estado: "revision", plan: plan === "contado" && valor >= kf.total ? "contado" : "cuotas", valor, fecha: fp.fecha.value, medio: fp.medio.value, ref: fp.ref.value.trim(), enviado: new Date().toISOString() } });
+        await Store.actualizar(codigo, { pagoMatricula: { estado: "revision", plan: plan === "contado" && valor + kf.credito >= kf.total ? "contado" : "cuotas", valor, fecha: fp.fecha.value, medio: fp.medio.value, ref: fp.ref.value.trim(), enviado: new Date().toISOString() } });
         await recargar(); window.scrollTo({ top: 0, behavior: "smooth" });
       } catch (e) { console.error(e); $("#perr").textContent = e.message || "No se pudo enviar. Intente de nuevo."; $("#perr").hidden = false; b.disabled = false; b.textContent = "Enviar soporte de pago"; }
     };
@@ -220,15 +243,57 @@
     return r;
   }
 
+  // ---------- Pad de firma (se usa en el folio y en la firma a distancia) ----------
+  function armarPad(pad, f, firmas, alCambiar) {
+    const cv = pad.querySelector("canvas"), k = pad.dataset.f;
+    const r0 = cv.getBoundingClientRect(); cv.width = r0.width * 2; cv.height = r0.height * 2;
+    const g = () => cv.getContext("2d");
+    g().scale(2, 2); g().lineWidth = 2.4; g().lineCap = "round"; g().lineJoin = "round"; g().strokeStyle = "#111";
+    // si ya firmó (avance guardado o firma a distancia), se muestra su firma
+    if (firmas[k] && firmas[k].img) {
+      const im = new Image(); im.onload = () => g().drawImage(im, 0, 0, r0.width, r0.height); im.src = firmas[k].img;
+      pad.classList.add("ok");
+    }
+    let dib = false, trazos = 0;
+    const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    cv.addEventListener("pointerdown", e => {
+      if (!dib && trazos === 0 && firmas[k]) { g().clearRect(0, 0, cv.width, cv.height); }   // firmar de nuevo reemplaza la anterior
+      dib = true; cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); g().beginPath(); g().moveTo(x, y);
+    });
+    cv.addEventListener("pointermove", e => { if (!dib) return; const [x, y] = pos(e); g().lineTo(x, y); g().stroke(); trazos++; });
+    const fin = () => {
+      if (!dib) return; dib = false;
+      if (trazos > 8) {
+        const s = document.createElement("canvas"); s.width = 500; s.height = Math.round(500 * cv.height / cv.width);
+        s.getContext("2d").drawImage(cv, 0, 0, s.width, s.height);
+        firmas[k] = { img: s.toDataURL("image/png"), nombre: f.nombre, doc: f.doc, fecha: new Date().toISOString() };
+        pad.classList.add("ok"); alCambiar && alCambiar();
+      }
+    };
+    cv.addEventListener("pointerup", fin); cv.addEventListener("pointerleave", fin);
+    pad.querySelector(".borrar").onclick = () => { g().clearRect(0, 0, cv.width, cv.height); trazos = 0; delete firmas[k]; pad.classList.remove("ok"); alCambiar && alCambiar(); };
+  }
+  // Firmas más recientes guardadas en la base (pueden llegar firmas a distancia mientras la familia llena el folio)
+  async function firmasAlDia(locales) {
+    const enBase = (await Store.get(RM + "/" + codigo + "/firmas")) || {};
+    return Object.assign({}, enBase, locales);
+  }
+
   async function pintarMatricula(prev) {
     prev = prev || {};
     const subidos = (await Store.get(RD + "/" + codigo + "/_lista")) || {};
-    const reqs = docsRequeridos(), fs = DOCS.firmantes(i);
-    const firmas = {};
-    const borrador = { acuExpedida: prev.acuExpedida || "", acuCorreo: prev.acuCorreo || (DOCS.responsable(i) || {}).correo || i.acuCorreo || "", folio: "(se asigna al enviar)", firmas: {} };
+    const reqs = docsRequeridos();
+    // Todas las personas que podrían firmar; la familia marca si la madre o el padre también firman
+    const todos = DOCS.firmantes(i);
+    const opcionales = todos.filter(f => !f.req);
+    let firman = ((prev.acepta && prev.acepta.firman) || []).filter(k => opcionales.some(f => f.k === k));
+    const firmas = Object.assign({}, prev.firmas || {});
+    const borrador = { acuExpedida: prev.acuExpedida || "", acuCorreo: prev.acuCorreo || (DOCS.responsable(i) || {}).correo || i.acuCorreo || "", folio: "(se asigna al enviar)", firmas: {}, acepta: { firman } };
+    const visible = f => f.req || firman.includes(f.k);
     V.innerHTML = cab() + `<div class="card">${etapas(3)}
       ${prev.estado === "correccion" ? `<div class="aviso aviso-r">CORPOSEPI pidió una corrección${prev.motivo ? ": <b>" + esc(prev.motivo) + "</b>" : ""}. Revise y envíe de nuevo.</div>` : ""}
       <div class="aviso aviso-ok">✅ <b>Pago aprobado.</b> Ahora formalice la matrícula: los datos de la inscripción ya están cargados, solo falta adjuntar documentos y firmar.${i.pagoMatricula && i.pagoMatricula.plan === "cuotas" ? `<br>📅 El 2.º pago del 50 % es para enero (a más tardar el ${fecha(calcFactura(i, cfg).cuota2Hasta)}); no tiene que pagarlo ahora.` : ""}</div>
+      ${prev.estado === "borrador" ? `<div class="aviso aviso-i">💾 Tiene un avance guardado (${fecha(prev.guardado, true)}): puede seguir donde iba.</div>` : ""}
       ${i.pagoMatricula && i.pagoMatricula.plan === "cuotas" ? "" : cajaSaldo()}
       <h2>Folio de matrícula</h2>
       <p class="ayuda">N.° de folio: <b>se asigna automáticamente al enviar</b>. Los datos vienen de su inscripción; si algo cambió, avísele a CORPOSEPI.</p>
@@ -261,25 +326,41 @@
       <label class="check" style="margin-top:10px"><input type="checkbox" id="ac-pagare"><span>Como responsable financiero, <b>suscribo el pagaré en blanco y su carta de instrucciones</b> como garantía del contrato.</span></label>
       <label class="check"><input type="checkbox" id="ac-folio"><span>Declaramos que la información es veraz y <b>formalizamos la matrícula ${C.anio}</b>.</span></label>
 
-      <h2 style="margin-top:12px">Firmas</h2>
-      <p class="ayuda">Firme con el dedo o el mouse dentro de cada recuadro. La firma del responsable financiero se usa en el contrato, el pagaré y la carta; todos los firmantes firman el folio.</p>
-      ${fs.map(f => `<div class="firma-caja"><h4>${esc(f.rol)} ${f.req ? '<span class="req">*</span>' : '<small style="color:var(--gris);font-weight:400">(si está presente)</small>'}</h4>
-        <div class="nota" style="margin:0 0 6px">${esc(f.nombre)} · ${esc(f.doc)}</div>
-        <div class="firma-pad" data-f="${f.k}"><canvas></canvas><button type="button" class="mini-btn borrar">Borrar</button></div></div>`).join("")}
+      <h2 style="margin-top:12px">¿Quiénes firman la matrícula?</h2>
+      <p class="ayuda">El estudiante, el acudiente y el responsable financiero firman siempre. ${opcionales.length ? "Marque a la madre o al padre solo si también van a firmar." : ""}</p>
+      <div class="chips" style="flex-direction:column;align-items:stretch">${todos.map(f => `<label style="border-radius:12px"><input type="checkbox" data-firma="${f.k}" ${visible(f) ? "checked" : ""} ${f.req ? "disabled" : ""}>
+        <span><b>${esc(f.nombre)}</b> — ${esc(f.rol)}${f.req ? " (siempre firma)" : ""}</span></label>`).join("")}</div>
+
+      <h2 style="margin-top:14px">Firmas</h2>
+      <p class="ayuda">Firme con el dedo o el mouse dentro de cada recuadro. Si alguien no está presente, envíele el enlace para que firme desde su celular.</p>
+      ${todos.map(f => `<div class="firma-caja" data-caja="${f.k}" ${visible(f) ? "" : "hidden"}><h4>${esc(f.rol)} <span class="req">*</span></h4>
+        <div class="nota" style="margin:0 0 6px">${esc(f.nombre)} · ${esc(f.doc)}${firmas[f.k] ? ` · ✅ firmó el ${fecha(firmas[f.k].fecha, true)}` : ""}</div>
+        <div class="firma-pad" data-f="${f.k}"><canvas></canvas><button type="button" class="mini-btn borrar">Borrar</button></div>
+        ${f.k !== "estudiante" ? `<div style="margin-top:8px"><button type="button" class="mini-btn b-remota" data-k="${f.k}">📲 ¿No está aquí? Enviarle un enlace para firmar desde su celular</button>
+          <div class="nota" data-nota="${f.k}" hidden>Enlace enviado. Cuando firme, toque «Guardar avance y revisar firmas» o vuelva a abrir esta página.</div></div>` : ""}</div>`).join("")}
 
       <div id="merr" class="aviso aviso-r" hidden></div>
-      <div class="acciones"><span></span><button class="btn btn-p" id="b-enviar">Enviar matrícula ✓</button></div></div>
+      <div class="acciones"><button type="button" class="btn btn-s" id="b-avance">💾 Guardar avance y revisar firmas</button><button class="btn btn-p" id="b-enviar">Enviar matrícula ✓</button></div></div>
       ${i.pagoMatricula && i.pagoMatricula.plan === "cuotas" ? `<div class="card">${cajaSaldo()}</div>` : ""}`;
 
     const vistaDocs = () => {
       borrador.acuExpedida = $("#m-exp").value.trim(); borrador.acuCorreo = $("#m-correo").value.trim();
-      borrador.firmas = Object.fromEntries(Object.entries(firmas).filter(([, v]) => v.img).map(([k, v]) => [k, v]));
+      borrador.acepta = { firman: firman.slice() };
+      borrador.firmas = Object.fromEntries(Object.entries(firmas).filter(([kk, v]) => v && v.img && todos.some(f => f.k === kk && visible(f))));
       $("#v-contrato").innerHTML = DOCS.contrato(i, borrador, cfg);
       $("#v-pagare").innerHTML = DOCS.pagare(i, borrador, cfg);
     };
     vistaDocs();
     enlazarSaldo();
     $$("#m-exp, #m-correo").forEach(e => e.addEventListener("input", vistaDocs));
+
+    // quién firma (madre / padre opcionales)
+    $$("[data-firma]").forEach(cb => cb.onchange = () => {
+      const k = cb.dataset.firma;
+      firman = cb.checked ? [...new Set(firman.concat(k))] : firman.filter(x => x !== k);
+      const caja = $(`[data-caja="${k}"]`); if (caja) caja.hidden = !cb.checked;
+      vistaDocs();
+    });
 
     // adjuntar documentos (se guardan de una vez)
     $$("#lista-docs .doc-item").forEach(row => {
@@ -300,48 +381,93 @@
     });
 
     // pads de firma
-    $$(".firma-pad").forEach(pad => {
-      const cv = pad.querySelector("canvas"), k = pad.dataset.f;
-      const ajustar = () => { const r = cv.getBoundingClientRect(); cv.width = r.width * 2; cv.height = r.height * 2; const g = cv.getContext("2d"); g.scale(2, 2); g.lineWidth = 2.4; g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "#111"; };
-      ajustar();
-      const g = () => cv.getContext("2d");
-      let dib = false, trazos = 0;
-      const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-      cv.addEventListener("pointerdown", e => { dib = true; cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); g().beginPath(); g().moveTo(x, y); });
-      cv.addEventListener("pointermove", e => { if (!dib) return; const [x, y] = pos(e); g().lineTo(x, y); g().stroke(); trazos++; });
-      const fin = () => {
-        if (!dib) return; dib = false;
-        if (trazos > 8) {
-          const s = document.createElement("canvas"); s.width = 500; s.height = Math.round(500 * cv.height / cv.width);
-          s.getContext("2d").drawImage(cv, 0, 0, s.width, s.height);
-          const f = fs.find(x => x.k === k);
-          firmas[k] = { img: s.toDataURL("image/png"), nombre: f.nombre, doc: f.doc, fecha: new Date().toISOString() };
-          pad.classList.add("ok"); vistaDocs();
-        }
-      };
-      cv.addEventListener("pointerup", fin); cv.addEventListener("pointerleave", fin);
-      pad.querySelector(".borrar").onclick = () => { g().clearRect(0, 0, cv.width, cv.height); trazos = 0; delete firmas[k]; pad.classList.remove("ok"); vistaDocs(); };
+    $$(".firma-pad").forEach(pad => armarPad(pad, todos.find(x => x.k === pad.dataset.f), firmas, vistaDocs));
+
+    // 💾 guardar avance (y traer las firmas que llegaron a distancia)
+    async function guardarAvance() {
+      const fz = await firmasAlDia(Object.fromEntries(Object.entries(firmas).filter(([, v]) => v && v.img)));
+      const base = Object.assign({}, prev, {
+        codigo, anio: C.anio, estado: prev.estado === "correccion" ? "correccion" : "borrador", guardado: new Date().toISOString(),
+        acuExpedida: $("#m-exp").value.trim(), acuCorreo: $("#m-correo").value.trim(), acepta: { firman: firman.slice() }, firmas: fz });
+      await Store.set(RM + "/" + codigo, base);
+      return base;
+    }
+    $("#b-avance").onclick = async () => {
+      const b = $("#b-avance"); b.disabled = true; b.textContent = "Guardando…";
+      try { await guardarAvance(); await recargar(); }
+      catch (e) { console.error(e); alert("No se pudo guardar. Revise su conexión."); b.disabled = false; b.textContent = "💾 Guardar avance y revisar firmas"; }
+    };
+
+    // 📲 firma a distancia: se guarda el avance y se envía el enlace por WhatsApp a esa persona
+    $$(".b-remota").forEach(b => b.onclick = async () => {
+      const k = b.dataset.k, f = todos.find(x => x.k === k);
+      b.disabled = true;
+      try { await guardarAvance(); }
+      catch (e) { console.error(e); alert("No se pudo preparar el enlace. Revise su conexión."); b.disabled = false; return; }
+      const link = location.origin + location.pathname + "?" + new URLSearchParams({ c: codigo, d: docNum, firma: k }) + (window.CPS_DEMO || "");
+      const txt = `Hola ${f.nombre}. Le pedimos firmar la matrícula ${C.anio} de ${nombreEst(i)} en CORPOSEPI. Abra este enlace desde su celular, lea los documentos y firme con el dedo:\n${link}`;
+      const tel = telWa(DOCS.telDe(i, k));
+      if (tel) window.open("https://wa.me/" + tel + "?text=" + encodeURIComponent(txt), "_blank", "noopener");
+      else { try { await navigator.clipboard.writeText(link); alert("No hay celular registrado para " + f.nombre + ". Copiamos el enlace: envíeselo por WhatsApp."); } catch (e) { prompt("Envíele este enlace a " + f.nombre + ":", link); } }
+      const n = $(`[data-nota="${k}"]`); if (n) n.hidden = false;
+      b.disabled = false;
     });
 
     $("#b-enviar").onclick = async () => {
+      // incluye las firmas hechas a distancia
+      const fz = await firmasAlDia(Object.fromEntries(Object.entries(firmas).filter(([, v]) => v && v.img)));
+      const quienes = todos.filter(visible);
       const err = [];
-      if (!$("#m-exp").value.trim()) err.push("lugar de expedición de la cédula del acudiente");
+      if (!$("#m-exp").value.trim()) err.push("lugar de expedición de la cédula del responsable financiero");
       reqs.forEach(d => { if (!subidos[d.k]) err.push(d.titulo); });
       if (!$("#ac-contrato").checked) err.push("aceptar el contrato");
       if (!$("#ac-pagare").checked) err.push("suscribir el pagaré y la carta");
       if (!$("#ac-folio").checked) err.push("formalizar la matrícula");
-      fs.filter(f => f.req && !firmas[f.k]).forEach(f => err.push("firma de " + f.rol.toLowerCase()));
+      quienes.filter(f => !fz[f.k]).forEach(f => err.push("firma de " + f.nombre + " (" + f.rol.toLowerCase() + ")"));
       if (err.length) { $("#merr").innerHTML = "<b>Falta:</b> " + err.map(esc).join(" · "); $("#merr").hidden = false; $("#merr").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
       const b = $("#b-enviar"); b.disabled = true; b.textContent = "Enviando…";
       try {
         const folio = prev.folio || String(await Store.siguiente("matriculas_meta/" + C.anio + "/folio")).padStart(4, "0");
         const docs = {}; reqs.forEach(d => docs[d.k] = { titulo: d.titulo, ok: true });
+        const soloQuienes = Object.fromEntries(Object.entries(fz).filter(([kk]) => quienes.some(f => f.k === kk)));
         const m = { folio, codigo, anio: C.anio, estado: "enviada", enviada: new Date().toISOString(),
           acuExpedida: $("#m-exp").value.trim(), acuCorreo: $("#m-correo").value.trim(),
-          acepta: { contrato: true, pagare: true, carta: true, folio: true }, firmas, docs };
+          acepta: { contrato: true, pagare: true, carta: true, folio: true, firman: firman.slice() }, firmas: soloQuienes, docs };
         await Store.set(RM + "/" + codigo, m);
         await recargar(); window.scrollTo({ top: 0, behavior: "smooth" });
       } catch (e) { console.error(e); $("#merr").textContent = "No se pudo enviar. Revise su conexión e intente de nuevo."; $("#merr").hidden = false; b.disabled = false; b.textContent = "Enviar matrícula ✓"; }
+    };
+  }
+
+  // ---------- Firma a distancia: quien no estaba presente firma desde su celular (?firma=madre/padre/acudiente) ----------
+  async function pintarFirmaRemota(k, m) {
+    const f = m && DOCS.firmantes(i, m).find(x => x.k === k && x.k !== "estudiante");
+    const caja = html => { V.innerHTML = cab(true) + `<div class="card"><h2>Firma de la matrícula ${C.anio}</h2>${html}</div>`; };
+    if (!f) return caja(`<div class="aviso aviso-r">Este enlace de firma ya no es válido: la persona no está marcada para firmar o el folio aún no se ha preparado. Comuníquese con quien está haciendo la matrícula.</div>`);
+    if (m.estado === "enviada" || m.estado === "confirmada") return caja(`<div class="aviso aviso-ok">✅ La matrícula de <b>${esc(nombreEst(i))}</b> ya fue enviada a CORPOSEPI${m.firmas && m.firmas[k] ? " con su firma" : ""}. No necesita hacer nada más.</div>`);
+    const firmas = Object.assign({}, m.firmas || {}), borr = Object.assign({}, m);
+    caja(`<p class="ayuda">Hola <b>${esc(f.nombre)}</b> (${esc(f.rol)}). Le pidieron firmar la matrícula ${C.anio} de <b>${esc(nombreEst(i))}</b>, ${esc(i.grado)}. Los documentos ya están llenos con los datos de la familia: léalos, acéptelos y firme abajo.</p>
+      ${firmas[k] ? `<div class="aviso aviso-ok">✅ Usted ya firmó. Si quiere, puede firmar de nuevo para reemplazar la firma.</div>` : ""}
+      <details><summary class="mini-btn" style="display:inline-block;cursor:pointer">📄 Leer el contrato del servicio de apoyo educativo</summary><div class="doc-vista" id="r-contrato"></div></details>
+      <details style="margin-top:8px"><summary class="mini-btn" style="display:inline-block;cursor:pointer">📄 Leer el pagaré y la carta de instrucciones</summary><div class="doc-vista" id="r-pagare"></div></details>
+      <label class="check" style="margin-top:12px"><input type="checkbox" id="r-acepto"><span>He leído y <b>acepto</b> el contrato y el pagaré con su carta de instrucciones.</span></label>
+      <div class="firma-caja"><h4>${esc(f.rol)} <span class="req">*</span></h4><div class="nota" style="margin:0 0 6px">${esc(f.nombre)} · ${esc(f.doc)}</div>
+        <div class="firma-pad" data-f="${k}"><canvas></canvas><button type="button" class="mini-btn borrar">Borrar</button></div></div>
+      <div id="r-err" class="aviso aviso-r" hidden></div>
+      <div class="acciones"><span></span><button class="btn btn-p" id="r-guardar">Guardar mi firma ✓</button></div>`);
+    const vista = () => { borr.firmas = Object.assign({}, firmas); $("#r-contrato").innerHTML = DOCS.contrato(i, borr, cfg); $("#r-pagare").innerHTML = DOCS.pagare(i, borr, cfg); };
+    vista();
+    armarPad($(".firma-pad"), f, firmas, vista);
+    $("#r-guardar").onclick = async () => {
+      const e = $("#r-err");
+      if (!$("#r-acepto").checked || !firmas[k]) { e.textContent = !firmas[k] ? "Firme dentro del recuadro." : "Marque que leyó y acepta los documentos."; e.hidden = false; return; }
+      const b = $("#r-guardar"); b.disabled = true; b.textContent = "Guardando…";
+      try {
+        await Store.patch(RM + "/" + codigo + "/firmas", { [k]: firmas[k] });
+        const tel = telWa(i.acuTel);
+        caja(`<div class="aviso aviso-ok">✅ <b>¡Gracias, ${esc(f.nombre)}!</b> Su firma quedó guardada en la matrícula de ${esc(nombreEst(i))}. Ya pueden enviar la matrícula a CORPOSEPI.</div>
+          ${tel && k !== "acudiente" ? `<div class="acciones" style="justify-content:center"><a class="btn btn-ok" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(`Hola ${i.acuNombre}, ya firmé la matrícula ${C.anio} de ${nombreEst(i)}. Ya la pueden enviar a CORPOSEPI.`)}">📲 Avisar a ${esc(i.acuNombre)}</a></div>` : ""}`);
+      } catch (err) { console.error(err); e.textContent = "No se pudo guardar. Revise su conexión e intente de nuevo."; e.hidden = false; b.disabled = false; b.textContent = "Guardar mi firma ✓"; }
     };
   }
 
