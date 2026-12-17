@@ -400,13 +400,31 @@
         <button type="button" class="btn btn-s" id="m-fact">🧾 Ver factura</button>
         <button type="button" class="btn btn-s" id="m-link">🔗 Copiar link de matrícula</button>
         ${avisoWA(i)}</div>`;
-    if (!p) h += `<p class="ayuda" style="margin:10px 0 0">La familia aún no ha reportado el pago de la matrícula.</p>`;
+    // Pago que llegó directo a la cuenta de CORPOSEPI (fundación, convenio, empresa u otra persona)
+    if (!p || p.estado === "rechazado") {
+      const opc = DOCS.opcionesResponsable(i), rf = DOCS.responsable(i);
+      h += `${!p ? `<p class="ayuda" style="margin:10px 0 0">La familia aún no ha reportado el pago de la matrícula.</p>` : ""}
+      <details style="margin-top:10px"><summary style="cursor:pointer"><b>🏦 Registrar un pago que llegó directo a la cuenta</b> — fundación, convenio, empresa u otra persona</summary>
+      <form id="m-pagodirecto" style="margin-top:8px"><p class="ayuda" style="margin:0 0 6px">Queda aprobado de una vez y pasa a la cartera. Si es mayor que la matrícula, el excedente se abona a la pensión desde febrero.</p>
+        <div class="grid">
+          <div class="c4"><label class="f">Valor recibido *</label><input name="valor" type="number" min="1" step="1" required></div>
+          <div class="c4"><label class="f">Fecha en que llegó *</label><input name="fecha" type="date" required value="${CPS.hoyISO()}"></div>
+          <div class="c4"><label class="f">Medio</label><select name="medio"><option>Consignación / transferencia a la cuenta</option><option>Llave Bold</option><option>Corresponsal / Mi Pago Amigo</option></select></div>
+          <div class="c8"><label class="f">¿Quién pagó? *</label><input name="pagador" required placeholder="Ej.: Fundación ___ (beca / convenio)"></div>
+          <div class="c4"><label class="f">Referencia</label><input name="ref"></div>
+          ${rf ? "" : `<div class="c12"><label class="f">Responsable financiero (a su nombre van la factura, el contrato y la cartera) *</label><select name="resp" required>${opc.map(o => `<option value="${o.k}">${esc(o.nombre)} — ${esc(o.rol)} · C.C. ${esc(o.cc || "?")}</option>`).join("")}</select></div>`}
+          <div class="c12"><label class="f">Soporte (opcional)</label><input name="soporte" type="file" accept="image/*,application/pdf"></div>
+        </div>
+        <div class="acciones" style="margin-top:8px;justify-content:flex-start"><button class="btn btn-ok">Registrar pago aprobado</button></div></form></details>`;
+    }
+    if (!p) { /* sin pago */ }
     else {
       const gana = CPS.ganaDescPension(i, cfg, p), totalM = CPS.valorMatriculaFinal(i, cfg), saldoM = Math.max(0, totalM - CPS.pagadoMatricula(i, true));
       h += `<div style="font-size:14px;margin-top:8px">Plan: <b>${p.plan === "cuotas" ? "Dos cuotas (sin descuento)" : "Contado"}</b> · Matrícula a pagar: <b>${pesos(totalM)}</b> · Saldo: <b style="color:${saldoM ? "var(--rojo)" : "var(--ok)"}">${pesos(saldoM)}</b>
         <br>${gana ? `🎁 <b style="color:var(--ok)">Gana descuento en pensión</b>: ${pesos(k.pensionConDesc)} pagando hasta el día ${k.pensionDia} de cada mes (plena ${pesos(k.pension)})` : `Pensión plena: ${pesos(k.pension)} (sin descuento)`}</div>`;
-      h += `<div class="pago-box" style="background:#fff;border-color:var(--linea)"><b>💵 ${p.plan === "cuotas" ? "1.ª cuota reportada" : "Pago reportado"}:</b> ${pesos(p.valor)} · ${fecha(p.fecha)} · ${esc(p.medio)}${p.ref ? " · Ref. " + esc(p.ref) : ""}
-        <br><small>Reportado el ${fecha(p.enviado, true)}</small>
+      h += `<div class="pago-box" style="background:#fff;border-color:var(--linea)"><b>💵 ${p.plan === "cuotas" ? (p.directo ? "1.ª cuota recibida" : "1.ª cuota reportada") : (p.directo ? "Pago recibido" : "Pago reportado")}:</b> ${pesos(p.valor)} · ${fecha(p.fecha)} · ${esc(p.medio)}${p.ref ? " · Ref. " + esc(p.ref) : ""}
+        ${p.pagador ? `<br>🏦 <b>Pagado por ${esc(p.pagador)}</b> (llegó directo a la cuenta)` : ""}
+        <br><small>${p.directo ? "Registrado por CORPOSEPI" : "Reportado"} el ${fecha(p.enviado, true)}</small>
         ${p.estado === "aprobado" ? `<br><b style="color:var(--ok)">✅ Aprobado</b> por ${esc(p.aprobadoPor || "")} el ${fecha(p.aprobado, true)}` : ""}
         ${p.estado === "rechazado" ? `<br><b style="color:var(--rojo)">✕ Rechazado:</b> ${esc(p.motivo || "")}` : ""}
         <div class="acciones" style="margin:10px 0 0;justify-content:flex-start">
@@ -510,7 +528,41 @@
       cambiar({ factura: Object.assign({}, i.factura, { responsable: null }) }, "Responsable financiero borrado: la familia lo indicará de nuevo");
     });
     on("#m-link", async () => { try { await navigator.clipboard.writeText(linkMat(i)); toast("Link copiado"); } catch (e) { prompt("Link de matrícula:", linkMat(i)); } });
-    on("#m-soporte", async () => CPS.verArchivo(await Store.get(RD + "/" + i.codigo + "/soportePago")));
+    on("#m-soporte", async () => { const s = await Store.get(RD + "/" + i.codigo + "/soportePago"); if (s) CPS.verArchivo(s); else toast("Este pago no tiene soporte adjunto"); });
+    // 🏦 pago directo a la cuenta (fundación, convenio…): se registra ya aprobado
+    const fpd = $("#m-pagodirecto");
+    if (fpd) fpd.onsubmit = async ev => {
+      ev.preventDefault();
+      const valor = Number(fpd.valor.value) || 0, fechaP = fpd.fecha.value, pagador = fpd.pagador.value.trim();
+      if (!valor || !fechaP || !pagador) return toast("Complete valor, fecha y quién pagó");
+      const base = {};
+      // responsable financiero (si la familia aún no lo indicó) y número de factura
+      if (!DOCS.responsable(i)) {
+        const o = DOCS.opcionesResponsable(i).find(x => x.k === fpd.resp.value);
+        if (!o || String(o.cc || "").replace(/\D/g, "").length < 5) return toast("Ese responsable no tiene cédula registrada: corrija los datos primero");
+        base.factura = Object.assign({}, i.factura || {}, { responsable: { k: o.k, nombre: o.nombre, cc: String(o.cc).replace(/\D/g, ""), tel: o.tel || "", correo: o.correo || "" } });
+      }
+      const kf = CPS.calcFactura(Object.assign({}, i, base), cfg, fechaP);
+      const total = kf.vigente && valor + kf.credito >= kf.total ? kf.total : kf.base;
+      const plan = valor + kf.credito >= total ? "contado" : "cuotas";
+      if (plan === "cuotas" && valor + kf.credito < kf.minimo && !confirm(`El valor es menor que el 50 % de la matrícula (${pesos(kf.minimo)}). ¿Registrarlo de todas formas?`)) return;
+      const p = { estado: "aprobado", plan, valor, fecha: fechaP, medio: fpd.medio.value, ref: fpd.ref.value.trim(), pagador, directo: true,
+        enviado: new Date().toISOString(), aprobado: new Date().toISOString(), aprobadoPor: usuario };
+      const sim = CPS.abonoPensiones(Object.assign({}, i, base, { pagoMatricula: p }), cfg);
+      if (!confirm(`Registrar pago de ${pesos(valor)} hecho por ${pagador}.\n\nMatrícula: ${pesos(sim.valorMat)}${plan === "cuotas" ? " (queda saldo)" : ""}` + (sim.excedente ? `\nExcedente ${pesos(sim.excedente)} → pensión: ${CPS.textoAbono(sim)}` : "") + "\n\n¿Continuar?")) return;
+      const b = fpd.querySelector("button"); b.disabled = true; b.textContent = "Registrando…";
+      try {
+        if (!(i.factura && i.factura.numero)) {
+          const n = await Store.siguiente("inscripciones_meta/" + C.anio + "/factura");
+          base.factura = Object.assign({}, base.factura || i.factura || {}, { numero: "FM" + String(C.anio).slice(2) + "-" + String(n).padStart(4, "0"), fecha: new Date().toISOString() });
+        }
+        const f = fpd.soporte.files[0];
+        if (f) await Store.set(RD + "/" + i.codigo + "/soportePago", Object.assign(await CPS.archivoReducido(f), { subido: new Date().toISOString() }));
+        else await Store.set(RD + "/" + i.codigo + "/soportePago", null);
+        const extra = await registrarEnCartera(Object.assign({}, i, base, { pagoMatricula: p }));
+        cambiar(Object.assign(base, { pagoMatricula: p }, extra), "Pago registrado ✓ y pasado a la cartera — avísele a la familia que ya puede llenar el folio");
+      } catch (e) { console.error(e); toast("No se pudo registrar: " + e.message); b.disabled = false; b.textContent = "Registrar pago aprobado"; }
+    };
     on("#m-aprobar", async () => {
       const p = Object.assign({}, i.pagoMatricula, { estado: "aprobado", aprobado: new Date().toISOString(), aprobadoPor: usuario });
       // desde el primer pago aprobado el estudiante queda en la cartera 2027 (con lo pagado y el saldo)

@@ -92,7 +92,7 @@
   function facturaPlan(i, cfg) {
     const f = i.factura || {}, pago = i.pagoMatricula, p2 = i.pagoMatricula2;
     const { k, total, valor2026, cuotas, pagado, revision, saldo, gana } = planDe(i, cfg);
-    const est = p => !p ? "Pendiente" : p.estado === "aprobado" ? `✔ Pagado el ${fecha(p.fecha)}` : p.estado === "revision" ? `En revisión (reportado el ${fecha(p.fecha)})` : "Rechazado — repórtelo de nuevo";
+    const est = p => !p ? "Pendiente" : p.estado === "aprobado" ? `✔ Pagado el ${fecha(p.fecha)}${p.pagador ? " por " + esc(p.pagador) : ""}` : p.estado === "revision" ? `En revisión (reportado el ${fecha(p.fecha)})` : "Rechazado — repórtelo de nuevo";
     const opcion = valor2026 ? "Opción 1 — Valor 2026 (matrícula completa)" : cuotas ? `Opción 2 — Matrícula ${C.anio} en dos pagos del 50 %` : `Matrícula ${C.anio} completa`;
     const plan = cuotas
       ? `<tr><td>1.er pago (50 %)</td><td class="num">${pesos(pago.valor)}</td><td>${est(pago)}</td></tr>
@@ -201,7 +201,7 @@
       <h3>DOCUMENTOS ENTREGADOS</h3>
       <table>${Object.values(m.docs || {}).map(d => `<tr><td>${esc(d.titulo)}</td><td>${d.ok ? "✔ Adjuntado" : "Pendiente"}</td></tr>`).join("")}</table>
       <h3>PAGO DE MATRÍCULA</h3>
-      <table>${[["Pago", i.pagoMatricula], ["Segundo pago", i.pagoMatricula2]].filter(x => x[1]).map(([t, p]) => `<tr>${td(t === "Pago" ? "Factura " + ((i.factura && i.factura.numero) || "") : t, p.plan === "cuotas" ? "1.er pago (50 %)" : p.plan === "cuota2" ? "2.º pago (50 %)" : "Contado")}${td("Valor pagado", pesos(p.valor))}${td("Fecha", p.fecha)}${td("Estado", p.estado === "aprobado" ? "Aprobado" : p.estado === "rechazado" ? "Rechazado" : "En revisión")}</tr>`).join("")}
+      <table>${[["Pago", i.pagoMatricula], ["Segundo pago", i.pagoMatricula2]].filter(x => x[1]).map(([t, p]) => `<tr>${td(t === "Pago" ? "Factura " + ((i.factura && i.factura.numero) || "") : t, p.plan === "cuotas" ? "1.er pago (50 %)" : p.plan === "cuota2" ? "2.º pago (50 %)" : "Contado")}${td("Valor pagado", pesos(p.valor) + (p.pagador ? " · pagado por " + esc(p.pagador) : ""))}${td("Fecha", p.fecha)}${td("Estado", p.estado === "aprobado" ? "Aprobado" : p.estado === "rechazado" ? "Rechazado" : "En revisión")}</tr>`).join("")}
         ${(() => {
           // valor de la matrícula, pagado y saldo (la línea del saldo desaparece cuando se paga todo)
           if (!cfg || !i.pagoMatricula || i.pagoMatricula.estado === "rechazado") return "";

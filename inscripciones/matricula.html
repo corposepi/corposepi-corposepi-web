@@ -300,7 +300,7 @@
     const visible = f => f.req || firman.includes(f.k);
     V.innerHTML = cab() + `<div class="card">${etapas(3)}
       ${prev.estado === "correccion" ? `<div class="aviso aviso-r">CORPOSEPI pidió una corrección${prev.motivo ? ": <b>" + esc(prev.motivo) + "</b>" : ""}. Revise y envíe de nuevo.</div>` : ""}
-      <div class="aviso aviso-ok">✅ <b>Pago aprobado.</b> Ahora formalice la matrícula: los datos de la inscripción ya están cargados, solo falta adjuntar documentos y firmar.${i.pagoMatricula && i.pagoMatricula.plan === "cuotas" ? `<br>📅 El 2.º pago del 50 % es para enero (a más tardar el ${fecha(calcFactura(i, cfg).cuota2Hasta)}); no tiene que pagarlo ahora.` : ""}</div>
+      <div class="aviso aviso-ok">✅ <b>Pago aprobado.</b> Ahora formalice la matrícula: los datos de la inscripción ya están cargados, solo falta adjuntar documentos y firmar.${(() => { const a = CPS.abonoPensiones(i, cfg); return a.excedente ? `<br>💰 Se recibió ${pesos(a.excedente)} más que el valor de la matrícula${i.pagoMatricula.pagador ? " (pago de " + esc(i.pagoMatricula.pagador) + ")" : ""}: se abona a la pensión — ${esc(CPS.textoAbono(a))}.` : ""; })()}${i.pagoMatricula && i.pagoMatricula.plan === "cuotas" ? `<br>📅 El 2.º pago del 50 % es para enero (a más tardar el ${fecha(calcFactura(i, cfg).cuota2Hasta)}); no tiene que pagarlo ahora.` : ""}</div>
       ${prev.estado === "borrador" ? `<div class="aviso aviso-i">💾 Tiene un avance guardado (${fecha(prev.guardado, true)}): puede seguir donde iba.</div>` : ""}
       ${i.pagoMatricula && i.pagoMatricula.plan === "cuotas" ? "" : cajaSaldo()}
       <h2>Folio de matrícula</h2>
