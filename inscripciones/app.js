@@ -171,11 +171,13 @@
     const modal = i.modalidad === "Virtual" ? "Virtual personalizada" : i.modalidad;   // nombre anterior
     const pensionNormal = Number((mt.pensionesModalidad || {})[modal]) || Number(v.pension) || 0;
     const pension = numOk(aj.pension) ? Math.max(0, Number(aj.pension)) : pensionNormal;
-    const pPct = Number(mt.pensionDescPct) || 0, pDia = Number(mt.pensionDia) || 7;
+    // pensión fija por acuerdo (i.ajuste.pensionFija): se cobra ese valor siempre, sin el descuento mensual
+    const fija = numOk(aj.pension) && !!aj.pensionFija;
+    const pPct = fija ? 0 : Number(mt.pensionDescPct) || 0, pDia = Number(mt.pensionDia) || 7;
     const credito = creditoDe(i);
     return {
       base, desc, total: base - desc, vigente, escalas,
-      baseNormal, pensionNormal, ajustado: base !== baseNormal || pension !== pensionNormal, motivoAjuste: aj.motivo || "",
+      baseNormal, pensionNormal, ajustado: base !== baseNormal || pension !== pensionNormal, motivoAjuste: aj.motivo || "", pensionFija: fija,
       // anticipo / saldo a favor del año anterior (se descuenta de lo que hay que pagar)
       credito, creditoNota: (i && i.anticipo && i.anticipo.nota) || "",
       pension, meses: Number(mt.mesesPension) || 10,
